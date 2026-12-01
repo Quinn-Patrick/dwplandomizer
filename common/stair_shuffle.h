@@ -4,6 +4,7 @@
 
 #include "dwr_types.h"
 
-void stair_shuffle(dw_rom *rom);
+/** @return FALSE if a plando file's stairs are invalid */
+BOOL stair_shuffle(dw_rom *rom);
 
 #endif

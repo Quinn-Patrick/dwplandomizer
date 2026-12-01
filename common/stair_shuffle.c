@@ -10,6 +10,7 @@
 #include "map.h"
 #include "patch.h"
 #include "mt64.h"
+#include "plando.h"
 
 #define CHEST_COUNT 31
 #define ROM_SIZE 81936
@@ -575,18 +576,30 @@ static void write_back_warps(dw_rom *rom)
 /**
  * Shuffles all dungeon stairs and checks that all conditions are met.
  */
-void stair_shuffle(dw_rom *rom)
+BOOL stair_shuffle(dw_rom *rom)
 {
 
     stair_shuffle_init(rom);
+    if (rom->plando && rom->plando->has_stairs && !STAIR_SHUFFLE(rom)) {
+        fprintf(stderr, "Plando error: the file has \"stairs\" but the Stair "
+                "Shuffle flag is off. Turn it on, or remove \"stairs\".\n");
+        return FALSE;
+    }
     if (STAIR_SHUFFLE(rom)) {
-        printf("Shuffling stairs...\n");
-        do_shuffle(rom);
+        if (rom->plando) {
+            /* the plando file decides where the stairs lead */
+            if (!plando_apply_stairs(rom, warps_from, warps_to,
+                    warps_to - warps_from))
+                return FALSE;
+        } else {
+            printf("Shuffling stairs...\n");
+            do_shuffle(rom);
+        }
         code_patches(rom);
         write_back_warps(rom);
     }
     chest_paths(rom);
-
+    return TRUE;
 }
 
 #if 0

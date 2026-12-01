@@ -4,6 +4,7 @@
 import * as D from './data.js';
 import { clone, eq, base32Decode, base32Encode } from './util.js';
 import { encodedMapSize } from './mapencode.js';
+import * as ST from './stairs.js';
 
 export const state = {
   vanilla: null,   // the original game, as a plando file
@@ -68,12 +69,15 @@ export function setFlag(f, value) {
 
 export const flagByName = name => allFlagDefs().find(f => f.name === name);
 export const openCharlock = () => getFlag(flagByName('Open Charlock')) === 1;
+export const shortCharlock = () => getFlag(flagByName('Short Charlock')) === 1;
+export const stairShuffle = () => getFlag(flagByName('Stair Shuffle')) === 1;
 
 /* ---- loading ---- */
 
 export function init(vanillaPlando) {
   const v = clone(vanillaPlando);
   delete v.flags;
+  v.stairs = clone(ST.VANILLA_STAIRS);
   state.vanilla = v;
   const d = clone(v);
   D.applyRandomizerDefaults(d);
@@ -161,6 +165,13 @@ export function complete(file) {
     }
   }
   if (file.fixed_encounters) Object.assign(p.fixed_encounters, file.fixed_encounters);
+  if (file.stairs) {
+    p.stairs = ST.canonicalPairs(file.stairs);
+    // dwplando refuses stairs without the flag; turning it on is the likely fix
+    const bytes = base32Decode(p.flags);
+    bytes[2] = (bytes[2] & ~0x0c) | 0x04;
+    p.flags = base32Encode(bytes);
+  }
   if (file.encounters) {
     const e = file.encounters;
     if (e.zones) e.zones.forEach((z, i) => { if (z) p.encounters.zones[i] = clone(z); });
@@ -208,6 +219,10 @@ function checkShape(f) {
     if (f.player.xp !== undefined && !(Array.isArray(f.player.xp) && f.player.xp.length === 29))
       fail('the XP table is not valid.');
   }
+  if (f.stairs !== undefined) {
+    const problem = ST.pairingProblem(f.stairs);
+    if (problem) fail(`the stairs are not valid: ${problem}.`);
+  }
   if (f.shops && f.shops.weapon_shops) {
     for (const [k, list] of Object.entries(f.shops.weapon_shops))
       if (!D.SHOPS[k] || !Array.isArray(list) || !list.every(i => D.EQUIPMENT[i])) fail('the weapon shops are not valid.');
@@ -228,7 +243,14 @@ export function toFile() {
   if (p.seed !== undefined && p.seed !== '') out.seed = p.seed;
   for (const k of ['world', 'treasures', 'player', 'shops', 'enemies', 'fixed_encounters', 'encounters'])
     out[k] = p[k];
+  if (stairShuffle()) out.stairs = ST.filePairs(p.stairs, shortCharlock());
   return out;
+}
+
+/** Where the stairs lead and what can be reached (see stairs.js) */
+export function stairAnalysis() {
+  return ST.analyze(state.plando, { short: shortCharlock(), open: openCharlock(),
+    vanillaChests: state.vanilla.treasures.chests });
 }
 
 /* ---- map helpers ---- */
@@ -352,6 +374,13 @@ export function validate() {
     let mp = p.player.base_stats.mp;
     for (let i = 0; i < firstSpell - 1; i++) mp += p.player.stat_gains[i].mp;
     if (!mp) warnings.push(['hero', `A spell is learned at level ${firstSpell} but the hero has no MP yet.`]);
+  }
+
+  // stairs
+  if (stairShuffle()) {
+    const problem = ST.pairingProblem(p.stairs);
+    if (problem) errors.push(['stairs', `The stairs are not valid: ${problem}. Reset them to fix this.`]);
+    else for (const msg of stairAnalysis().problems) warnings.push(['stairs', msg]);
   }
 
   // shops

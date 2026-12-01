@@ -23,6 +23,7 @@
 #define PLANDO_EQUIPMENT_COUNT 17
 #define PLANDO_DUNGEON_ZONES   16
 #define PLANDO_UNSET           (-1)
+#define PLANDO_MAX_STAIRS      40  /* staircase pairs */
 
 /** Overworld landmarks that the plando file places */
 typedef enum {
@@ -126,6 +127,11 @@ typedef struct dw_plando {
     BOOL has_ow_zones;
     uint8_t ow_zones[8][8];                 /* [row][column] */
     int dungeon_zone[PLANDO_DUNGEON_ZONES]; /* PLANDO_UNSET = leave as is */
+
+    /* stairs (only used with the Stair Shuffle flag) */
+    BOOL has_stairs;
+    size_t stair_count;
+    dw_warp stairs[PLANDO_MAX_STAIRS][2];   /* pairs of connected staircases */
 } dw_plando;
 
 #ifdef __cplusplus
@@ -162,6 +168,15 @@ BOOL plando_apply_player(dw_rom *rom);
 void plando_stat_limits(const dw_rom *rom, int limits[4]);
 void plando_apply_enemies(dw_rom *rom);
 void plando_apply_xp(dw_rom *rom);
+
+/**
+ * Connects the dungeon staircases as the plando file says. Called by
+ * stair_shuffle() with the staircases it may connect: from[i] and to[i] are
+ * connected in the original game.
+ *
+ * @return FALSE if the file's staircases don't match these.
+ */
+BOOL plando_apply_stairs(dw_rom *rom, dw_warp *from, dw_warp *to, size_t count);
 
 #ifdef __cplusplus
 }

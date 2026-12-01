@@ -4,7 +4,7 @@ This is a fork of [mcgrew's official Dragon Warrior Randomizer](https://dwrandom
 
 ## Plando ##
 
-This branch can also build a ROM from a **plando** file instead of randomizing: a JSON file that dictates the world map, chest and search contents, enemy stats, the hero's growth and spells, weapon shops and prices, and monster zones. It comes with a web app for creating plandos (with a map painter) and generating ROMs, which runs with `docker compose up -d --build` (then open http://localhost:8080), and a `dwplando` command line tool. See [PLANDO.md](PLANDO.md) for details and the file format.
+This branch can also build a ROM from a **plando** file instead of randomizing: a JSON file that dictates the world map, chest and search contents, enemy stats, the hero's growth and spells, weapon shops and prices, monster zones, and (with Stair Shuffle) where each dungeon staircase leads. It comes with a web app for creating plandos (with a map painter) and generating ROMs, which runs with `docker compose up -d --build` (then open http://localhost:8080), and a `dwplando` command line tool. See [PLANDO.md](PLANDO.md) for details and the file format.
 
 ## New features ##
 

@@ -40,6 +40,22 @@ def flags_with(byte, mask, value, flags=DEFAULT_FLAGS):
 
 NO_NECKLACE = flags_with(3, 0x30, 0)          # Enable Death Necklace off
 MAGIC_HERBS = flags_with(16, 0x03, 0x01)      # Magic Herbs on
+STAIRS = flags_with(2, 0x0c, 0x04)            # Stair Shuffle on
+SHORT_STAIRS = flags_with(7, 0x03, 0x01, STAIRS)  # ... and Short Charlock
+
+
+def vanilla_stairs():
+    """The original game's staircase pairs, from the web editor's data"""
+    text = open(os.path.join(HERE, "..", "plando-web", "js", "dungeons.js")).read()
+    return json.loads(text.split("VANILLA_STAIRS = ", 1)[1].rsplit(";", 1)[0])
+
+
+def with_stairs(base, stairs, flags=STAIRS):
+    p = copy.deepcopy(base)
+    p["flags"] = flags
+    if stairs is not None:
+        p["stairs"] = stairs
+    return p
 
 
 def with_stats(base, flags=None, **stats):
@@ -167,6 +183,41 @@ def main():
         p["player"]["stat_gains"][28]["hp"] = 26
         bad.append(("max HP over 225 only at level 30", p))
         for name, plando in bad:
+            code, out, crc, made = generate(binary, rom, plando, tmp)
+            check(f"rejected: {name}", code != 0 and not made, out)
+
+        # stairs
+        van = vanilla_stairs()
+        swapped = copy.deepcopy(van)
+        # Charlock's first staircase leads to Erdrick's Cave & vice versa
+        swapped[0][1], swapped[-1][1] = swapped[-1][1], swapped[0][1]
+        throne = {"map": "charlock_throne_room", "x": 10, "y": 29}
+        top = {"map": "charlock", "x": 10, "y": 19}
+        short = json.loads(json.dumps(van).replace(json.dumps(throne), json.dumps(top)))
+        _, out, flag_crc, _ = generate(binary, rom, with_stairs(base, None), tmp)
+        _, out2, van_crc, _ = generate(binary, rom, with_stairs(base, van), tmp)
+        check("stair shuffle with the original stairs generates a ROM", van_crc, out2)
+        check("leaving \"stairs\" out keeps the original stairs", flag_crc == van_crc, out)
+        code, out, crc, made = generate(binary, rom, with_stairs(base, swapped), tmp)
+        check("changing stairs changes the game", code == 0 and crc and crc != van_crc, out)
+        if made:
+            content = made[16:16 + 0xc000] + made[16 + 0x1c000:]
+            warps = [tuple(content[a + 3 * i:a + 3 * i + 3]) for a in (0xf3c8, 0xf461) for i in range(51)]
+            check("the stairs are connected as in the file",
+                  any(warps[i] == (2, 10, 1) and warps[(i + 51) % 102] == (29, 8, 9) for i in range(102)),
+                  str(warps))
+        code, out, crc, made = generate(binary, rom, with_stairs(base, short, SHORT_STAIRS), tmp)
+        check("accepted: stairs with Short Charlock", code == 0 and made, out)
+        bad_stairs = [
+            ("stairs without the Stair Shuffle flag", with_stairs(base, van, DEFAULT_FLAGS)),
+            ("a missing staircase pair", with_stairs(base, van[1:])),
+            ("a staircase used twice", with_stairs(base, van[:-1] + [[van[0][0], van[-1][1]]])),
+            ("a staircase that doesn't exist",
+             with_stairs(base, van[:-1] + [[van[-1][0], {"map": "erdricks_cave_2", "x": 1, "y": 1}]])),
+            ("the throne room staircase with Short Charlock", with_stairs(base, van, SHORT_STAIRS)),
+            ("Charlock's (10, 19) without Short Charlock", with_stairs(base, short)),
+        ]
+        for name, plando in bad_stairs:
             code, out, crc, made = generate(binary, rom, plando, tmp)
             check(f"rejected: {name}", code != 0 and not made, out)
 

@@ -209,6 +209,7 @@ export const FLAG_GROUPS = [
     { name: 'Alternate Running Algorithm', byte: 4, shift: 0, desc: 'The run blocking multiplier will depend on where you are.' },
     { name: 'Scared Metal Slimes', byte: 6, shift: 4, desc: 'Metal Slimes will always have a chance to run.' },
     { name: 'Scaled Metal Slime XP', byte: 6, shift: 2, desc: 'Metal Slime XP will depend on your current level (also caps it at 255).' },
+    { name: 'Stair Shuffle', byte: 2, shift: 2, desc: 'Choose where each dungeon staircase leads, on the Stairs tab.' },
     { name: 'Easy Charlock', byte: 10, shift: 6, desc: 'Make it slightly easier to run from high level monsters.' },
     { name: 'Magic Herbs', byte: 16, shift: 0, desc: 'Make herbs refill MP rather than HP.' },
     { name: 'Charlock Inn', byte: 15, shift: 6, desc: "A comfy bed and breakfast at the Dragonlord's." },

@@ -4176,7 +4176,8 @@ BOOL apply_stuff_to_rom(dw_rom *rom)
     } else {
         do_chest_flags(rom);
     }
-    stair_shuffle(rom);
+    if (!stair_shuffle(rom))
+        return FALSE;
     if (plando) {
         if (!plando_apply_world(rom))
             return FALSE;

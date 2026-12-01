@@ -926,6 +926,65 @@ static void parse_encounters(pctx *c, const json_value *enc)
     }
 }
 
+/** One staircase: { "map": ..., "x": ..., "y": ... } */
+static BOOL parse_staircase(pctx *c, const json_value *v, const char *what,
+        dw_warp *out)
+{
+    static const char *const keys[] = { "map", "x", "y" };
+    int map, x, y;
+    BOOL ok;
+
+    if (!expect_type(c, v, JSON_OBJECT, what))
+        return FALSE;
+    check_keys(c, v, what, keys, 3);
+    ok = get_name(c, json_get(v, "map"), "staircase map", map_names,
+            MAP_NAME_COUNT, &map);
+    ok = get_int(c, json_get(v, "x"), "staircase x", 0, 31, &x) && ok;
+    ok = get_int(c, json_get(v, "y"), "staircase y", 0, 31, &y) && ok;
+    if (ok) {
+        out->map = (uint8_t)map;
+        out->x = (uint8_t)x;
+        out->y = (uint8_t)y;
+    }
+    return ok;
+}
+
+/**
+ * "stairs": [ [staircase, staircase], ... ]. Which staircases exist depends
+ * on the flags, so they are checked in plando_apply_stairs().
+ */
+static void parse_stairs(pctx *c, const json_value *stairs)
+{
+    dw_plando *p = c->p;
+    const json_value *pair;
+    char what[64];
+    size_t i;
+    BOOL ok;
+
+    if (!expect_type(c, stairs, JSON_ARRAY, "\"stairs\""))
+        return;
+    if (stairs->count > PLANDO_MAX_STAIRS) {
+        perr(c, stairs, "there are too many staircase pairs (%d)",
+                (int)stairs->count);
+        return;
+    }
+    p->has_stairs = TRUE;
+    for (i=0; i < stairs->count; i++) {
+        pair = stairs->items[i];
+        snprintf(what, sizeof(what), "staircase pair #%d", (int)i + 1);
+        if (!expect_type(c, pair, JSON_ARRAY, what))
+            continue;
+        if (pair->count != 2) {
+            perr(c, pair, "%s should have 2 staircases (found %d)", what,
+                    (int)pair->count);
+            continue;
+        }
+        ok = parse_staircase(c, pair->items[0], what, &p->stairs[i][0]);
+        ok = parse_staircase(c, pair->items[1], what, &p->stairs[i][1]) && ok;
+    }
+    p->stair_count = stairs->count;
+}
+
 static void parse_seed(pctx *c, const json_value *v)
 {
     char *end;
@@ -955,7 +1014,8 @@ dw_plando *plando_parse(const char *text)
 {
     static const char *const keys[] = {
         "format", "version", "name", "flags", "seed", "world", "treasures",
-        "enemies", "fixed_encounters", "player", "shops", "encounters"
+        "enemies", "fixed_encounters", "player", "shops", "encounters",
+        "stairs"
     };
     char err[256];
     json_value *root, *v;
@@ -1031,6 +1091,8 @@ dw_plando *plando_parse(const char *text)
         parse_shops(&c, v);
     if ((v = json_get(root, "encounters")))
         parse_encounters(&c, v);
+    if ((v = json_get(root, "stairs")))
+        parse_stairs(&c, v);
 
     json_free(root);
     if (c.errors) {
@@ -1072,7 +1134,8 @@ void plando_sanitize_flags(dw_rom *rom)
 
     f[0]  = 0;     /* shuffle chests, random chest locations, growth, map */
     f[1]  = 0;     /* spells, shops, prices, xp requirements */
-    f[2]  &= ~0xcc;  /* heal/hurt before more (spells), stair shuffle */
+    f[2]  &= ~0xc0;  /* heal/hurt before more (spells) */
+    /* Stair Shuffle stays: the plando's "stairs" decide where they lead */
     f[5]  = 0;     /* attack patterns, zones, enemy stats, enemy drops */
     f[6]  &= ~0xc0;  /* consistent stats (random enemy stats only) */
     f[9]  &= ~0xc0;  /* no hurtmore: the plando decides spells */
@@ -1582,4 +1645,92 @@ void plando_apply_xp(dw_rom *rom)
     rom->xp_reqs[0] = 0;
     for (i=0; i < 29; i++)
         rom->xp_reqs[i+1] = rom->plando->xp[i];
+}
+
+/* ------------------------------------------------------------------------ */
+/* Stairs                                                                    */
+/* ------------------------------------------------------------------------ */
+
+static BOOL warp_eq(const dw_warp *a, const dw_warp *b)
+{
+    return a->map == b->map && a->x == b->x && a->y == b->y;
+}
+
+BOOL plando_apply_stairs(dw_rom *rom, dw_warp *from, dw_warp *to,
+        size_t count)
+{
+    dw_plando *p = rom->plando;
+    dw_warp *all, *w;
+    int *used;
+    size_t i, j, k;
+    int errors = 0;
+
+    if (!p->has_stairs) {
+        printf("No plando stairs, keeping the original staircases...\n");
+        return TRUE;
+    }
+
+    /* every staircase that may be connected: the ends of the original
+     * connections */
+    all = malloc(2 * count * sizeof(dw_warp));
+    used = calloc(2 * count, sizeof(int));
+    for (i=0; i < count; i++) {
+        all[2*i] = from[i];
+        all[2*i + 1] = to[i];
+    }
+
+    for (i=0; i < p->stair_count; i++) {
+        for (j=0; j < 2; j++) {
+            w = &p->stairs[i][j];
+            for (k=0; k < 2 * count; k++) {
+                if (warp_eq(w, &all[k]))
+                    break;
+            }
+            if (k == 2 * count) {
+                fprintf(stderr, "Plando error: staircase pair #%d: there is no "
+                        "staircase that can be connected at %s (%d, %d).%s\n",
+                        (int)i + 1, map_names[w->map], w->x, w->y,
+                        (w->map == CHARLOCK_THRONE_ROOM && SHORT_CHARLOCK(rom))
+                        ? " With Short Charlock, use the staircase on "
+                          "charlock (10, 19) instead." :
+                        (w->map == CHARLOCK && w->x == 10 && w->y == 19)
+                        ? " That staircase is only there with Short "
+                          "Charlock; use charlock_throne_room (10, 29)." : "");
+                errors++;
+            } else if (used[k]++) {
+                fprintf(stderr, "Plando error: staircase pair #%d: %s (%d, %d) "
+                        "is used more than once. Each staircase leads to "
+                        "exactly one other.\n", (int)i + 1, map_names[w->map],
+                        w->x, w->y);
+                errors++;
+            }
+        }
+        if (warp_eq(&p->stairs[i][0], &p->stairs[i][1])) {
+            fprintf(stderr, "Plando error: staircase pair #%d connects a "
+                    "staircase to itself.\n", (int)i + 1);
+            errors++;
+        }
+    }
+    if (!errors) {
+        for (k=0; k < 2 * count; k++) {
+            if (!used[k]) {
+                fprintf(stderr, "Plando error: \"stairs\" doesn't say where the "
+                        "staircase at %s (%d, %d) leads. Every staircase must "
+                        "be in exactly one pair.\n", map_names[all[k].map],
+                        all[k].x, all[k].y);
+                errors++;
+            }
+        }
+    }
+    free(all);
+    free(used);
+    if (errors)
+        return FALSE;
+
+    printf("Connecting plando stairs...\n");
+    for (i=0; i < count; i++) {
+        from[i] = p->stairs[i][0];
+        to[i] = p->stairs[i][1];
+    }
+    return TRUE;
 }

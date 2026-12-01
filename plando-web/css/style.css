@@ -134,6 +134,22 @@ select.small { font-size: 12px; }
 .result.bad { border-left: 4px solid var(--bad); color: var(--text); }
 .result.bad strong { color: var(--bad); }
 
+/* stairs */
+.flag-check { font-weight: 600; font-size: 15px; }
+.stair-status { position: sticky; top: 0; z-index: 2; margin: 0.5em 0; padding: 0.5em 0.8em; border-radius: 4px; background: var(--panel); border: 1px solid var(--border); }
+.stair-status.active { background: #fff6b3; color: #222; border-color: #e0c000; }
+.stair-problems { color: var(--warn); margin: 0.4em 0; padding-left: 1.5em; }
+.stair-maps { display: flex; flex-wrap: wrap; gap: 1em; align-items: flex-start; }
+.stair-map { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 0.3em 0.5em 0.5em; }
+.stair-map.unreachable { border-color: var(--bad); }
+.stair-map-title { font-weight: 600; font-size: 13px; margin-bottom: 0.3em; }
+.stair-canvas { display: block; image-rendering: pixelated; }
+.stair-list { margin-top: 1.5em; }
+.stair-list summary { cursor: pointer; font-weight: 600; }
+.stair-pairs button.link { border: 0; background: none; padding: 0 2px; color: var(--accent); text-decoration: underline; }
+.stair-pairs button.link.active { background: #fff6b3; color: #222; }
+.pair-dot { display: inline-block; min-width: 1.6em; text-align: center; border-radius: 1em; color: #fff; font-size: 11px; font-weight: bold; }
+
 @media (max-width: 1100px) {
   .map-layout { flex-direction: column; }
   .map-side { width: 100%; }
