@@ -95,6 +95,14 @@ extern "C" {
 void map_decode(dw_map *map);
 
 /**
+ * Encodes the overworld tiles into the in-game format.
+ *
+ * @param map The map struct
+ * @return FALSE if the compressed map does not fit in the ROM
+ */
+BOOL map_encode(dw_map *map);
+
+/**
  * Generates a new in-game map.
  *
  * @param rom The rom struct

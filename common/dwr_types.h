@@ -339,6 +339,7 @@ typedef struct {
     uint8_t *music;
     uint8_t *title_text;
     dw_map_index princess_map;
+    struct dw_plando *plando; /* NULL unless generating from a plando file */
 } dw_rom;
 
 typedef enum {

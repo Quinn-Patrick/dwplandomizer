@@ -2,6 +2,10 @@
 
 This is a fork of [mcgrew's official Dragon Warrior Randomizer](https://dwrandomizer.com/), which you should use if you're looking for a fine, balanced and tuned experience! This unofficial version is merely a playground for me 🙂 Seed numbers and flags are incompatible with the official version. A prebuilt web app of this fork can be found [here](https://juef17.github.io/dwrandomizer/), with <b>most of the new features in the rightmost tabs</b>.
 
+## Plando ##
+
+This branch can also build a ROM from a **plando** file instead of randomizing: a JSON file that dictates the world map, chest and search contents, enemy stats, the hero's growth and spells, weapon shops and prices, and monster zones. See [PLANDO.md](PLANDO.md) for the format and the `dwplando` command line tool. `plando/original_game.json` is the original game as a plando file, and `tools/plando_export.py` turns any ROM (including randomizer seeds) into one.
+
 ## New features ##
 
 #### New post-credit music ####

@@ -103,7 +103,7 @@ static int optimize_map(uint8_t *encoded_map, uint16_t *pointers)
  * @param map The map struct
  * @return A boolean indicating success or failure of map generation
  */
-static BOOL map_encode(dw_map *map)
+BOOL map_encode(dw_map *map)
 {
     int x, y;
     uint8_t *e, encoded[120 * 120]; 

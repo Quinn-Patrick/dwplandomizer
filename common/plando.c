@@ -1,0 +1,1540 @@
+/*
+ * Plando support for DWRandomizer.
+ *
+ * A plando file is a JSON document that dictates the contents of the output
+ * ROM rather than randomizing them. See PLANDO.md for a description of the
+ * format. Every top level section is optional; anything that is not
+ * specified is left as it is in the original game.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <math.h>
+
+#include "dwr.h"
+#include "map.h"
+#include "chests.h"
+#include "patch.h"
+#include "json.h"
+#include "plando.h"
+
+/* Address of the hard-coded zone numbers for maps that aren't in the dungeon
+ * zone table, and of the dungeon zone table itself. */
+#define ZONE_CHARLOCK_ADDR        0xcedd
+#define ZONE_HAUKSNESS_ADDR       0xcee5
+#define ZONE_CHARLOCK_THRONE_ADDR 0xceed
+#define DUNGEON_ZONE_TABLE        0xf542
+
+/* The weapon shops, followed by the item shops, all live in this region.
+ * Shops are found by the game by counting 0xfd terminators. */
+#define SHOP_REGION_SIZE 62
+
+/* ------------------------------------------------------------------------ */
+/* Name tables                                                               */
+/* ------------------------------------------------------------------------ */
+
+static const char *const tile_chars = "GDHMWBFSTCK=X";
+
+static const char *const location_names[PLANDO_LOC_COUNT] = {
+    "tantegel", "brecconary", "garinham", "kol", "rimuldar", "hauksness",
+    "cantlin", "charlock", "northern_shrine", "southern_shrine",
+    "swamp_cave_north", "swamp_cave_south", "mountain_cave", "erdricks_cave",
+    "tantegel_basement", "garins_grave"
+};
+
+static const dw_warp_index location_warps[PLANDO_LOC_COUNT] = {
+    WARP_TANTEGEL, WARP_BRECCONARY, WARP_GARINHAM, WARP_KOL, WARP_RIMULDAR,
+    WARP_HAUKSNESS, WARP_CANTLIN, WARP_CHARLOCK, WARP_STAFF_SHRINE,
+    WARP_JERK_CAVE, WARP_SWAMP_NORTH, WARP_SWAMP_SOUTH, WARP_MOUNTAIN_CAVE,
+    WARP_ERDRICKS_CAVE, WARP_TANTEGEL_BASEMENT, WARP_GARINS_GRAVE
+};
+
+/* map whose border tile follows the overworld tile under the entrance */
+static const dw_map_index location_border_map[PLANDO_LOC_COUNT] = {
+    TANTEGEL, BRECCONARY, GARINHAM, KOL, RIMULDAR, HAUKSNESS, CANTLIN,
+    NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP
+};
+
+static const dw_tile location_tiles[PLANDO_LOC_COUNT] = {
+    TILE_CASTLE, TILE_TOWN, TILE_TOWN, TILE_TOWN, TILE_TOWN, TILE_TOWN,
+    TILE_TOWN, TILE_CASTLE, TILE_CAVE, TILE_CAVE, TILE_CAVE, TILE_CAVE,
+    TILE_CAVE, TILE_CAVE, TILE_CAVE, TILE_CAVE
+};
+
+/* indexed by dw_map_index */
+static const char *const map_names[] = {
+    NULL, "overworld", "charlock", "hauksness", "tantegel",
+    "tantegel_throne_room", "charlock_throne_room", "kol", "brecconary",
+    "garinham", "cantlin", "rimuldar", "tantegel_basement", "northern_shrine",
+    "southern_shrine", "charlock_cave_1", "charlock_cave_2", "charlock_cave_3",
+    "charlock_cave_4", "charlock_cave_5", "charlock_cave_6", "swamp_cave",
+    "mountain_cave_1", "mountain_cave_2", "garins_grave_1", "garins_grave_2",
+    "garins_grave_3", "garins_grave_4", "erdricks_cave_1", "erdricks_cave_2"
+};
+#define MAP_NAME_COUNT (sizeof(map_names) / sizeof(char*))
+
+/* indexed by dw_chest_content */
+static const char *const item_names[] = {
+    "none", "erdricks_armor", "herb", "magic_key", "torch", "fairy_water",
+    "wings", "dragons_scale", "fairy_flute", "fighters_ring", "erdricks_token",
+    "gwaelins_love", "cursed_belt", "silver_harp", "death_necklace",
+    "stones_of_sunlight", "staff_of_rain", "erdricks_sword", "gold"
+};
+#define ITEM_NAME_COUNT (sizeof(item_names) / sizeof(char*))
+
+/* indexed by dw_enemies */
+static const char *const enemy_names[PLANDO_ENEMY_COUNT] = {
+    "slime", "red_slime", "drakee", "ghost", "magician", "magidrakee",
+    "scorpion", "druin", "poltergeist", "droll", "drakeema", "skeleton",
+    "warlock", "metal_scorpion", "wolf", "wraith", "metal_slime", "specter",
+    "wolflord", "druinlord", "drollmagi", "wyvern", "rogue_scorpion",
+    "wraith_knight", "golem", "goldman", "knight", "magiwyvern",
+    "demon_knight", "werewolf", "green_dragon", "starwyvern", "wizard",
+    "axe_knight", "blue_dragon", "stoneman", "armored_knight", "red_dragon",
+    "dragonlord_1", "dragonlord_2"
+};
+
+static const char *const enemy_field_names[PE_FIELD_COUNT] = {
+    "hp", "str", "agi", "xp", "gold", "sleep_resist", "stopspell_resist",
+    "hurt_resist", "dodge", NULL, NULL, NULL, NULL
+};
+
+static const int enemy_field_max[PE_FIELD_COUNT] = {
+    255, 255, 255, 65535, 65535, 15, 15, 15, 15, 3, 3, 3, 3
+};
+
+static const char *const spell1_types[4] = {
+    "sleep", "stopspell", "heal", "healmore"
+};
+static const char *const spell2_types[4] = {
+    "hurt", "hurtmore", "fire_breath", "strong_fire_breath"
+};
+
+/* indexed by dw_spells */
+static const char *const spell_names[10] = {
+    "heal", "hurt", "sleep", "radiant", "stopspell", "outside", "return",
+    "repel", "healmore", "hurtmore"
+};
+
+/* indexed by dw_shop_item */
+static const char *const equipment_names[PLANDO_EQUIPMENT_COUNT] = {
+    "bamboo_pole", "club", "copper_sword", "hand_axe", "broad_sword",
+    "flame_sword", "erdricks_sword", "clothes", "leather_armor", "chain_mail",
+    "half_plate", "full_plate", "magic_armor", "erdricks_armor",
+    "small_shield", "large_shield", "silver_shield"
+};
+
+/* In the order they are stored in the ROM */
+static const char *const shop_names[PLANDO_SHOP_COUNT] = {
+    "kol", "brecconary", "garinham", "cantlin_1", "cantlin_2", "cantlin_3",
+    "rimuldar"
+};
+
+/* Border tiles shown around the edge of a town map. Indexed by the
+ * dw_border_tile value; NULL entries aren't valid. */
+static const char *const border_names[] = {
+    "grass", "desert", "hills", NULL, "brick", NULL, "swamp", NULL, NULL,
+    NULL, NULL, "forest", NULL, NULL, NULL, "water", "block", NULL, "mountain"
+};
+#define BORDER_NAME_COUNT (sizeof(border_names) / sizeof(char*))
+
+static const char *const stat_names[4] = { "str", "agi", "hp", "mp" };
+
+static const char *const spike_names[3] = {
+    "hauksness", "swamp_cave", "charlock_throne_room"
+};
+
+static const char *const search_names[3] = {
+    "overworld", "kol", "hauksness"
+};
+
+/* The first 3 can't use the dungeon zone table, the rest are maps 15-27 */
+static const char *const dungeon_zone_names[PLANDO_DUNGEON_ZONES] = {
+    "charlock", "hauksness", "charlock_throne_room",
+    "charlock_cave_1", "charlock_cave_2", "charlock_cave_3",
+    "charlock_cave_4", "charlock_cave_5", "charlock_cave_6", "swamp_cave",
+    "mountain_cave_1", "mountain_cave_2", "garins_grave_1", "garins_grave_2",
+    "garins_grave_3", "garins_grave_4"
+};
+
+/* ------------------------------------------------------------------------ */
+/* Parsing helpers                                                           */
+/* ------------------------------------------------------------------------ */
+
+typedef struct {
+    dw_plando *p;
+    int errors;
+} pctx;
+
+static void perr(pctx *c, const json_value *v, const char *fmt, ...)
+{
+    va_list args;
+
+    c->errors++;
+    if (v)
+        fprintf(stderr, "Plando error (line %d): ", v->line);
+    else
+        fprintf(stderr, "Plando error: ");
+    va_start(args, fmt);
+    vfprintf(stderr, fmt, args);
+    va_end(args);
+    fprintf(stderr, "\n");
+}
+
+static void pwarn(const json_value *v, const char *fmt, ...)
+{
+    va_list args;
+
+    if (v)
+        printf("Plando warning (line %d): ", v->line);
+    else
+        printf("Plando warning: ");
+    va_start(args, fmt);
+    vprintf(fmt, args);
+    va_end(args);
+    printf("\n");
+}
+
+static int find_name(const char *const *names, size_t count, const char *s)
+{
+    size_t i;
+
+    for (i=0; i < count; i++) {
+        if (names[i] && !strcmp(names[i], s))
+            return (int)i;
+    }
+    return -1;
+}
+
+/** Keys beginning with an underscore are treated as comments. */
+static BOOL is_comment_key(const char *key)
+{
+    return key[0] == '_';
+}
+
+/**
+ * Reports an error for any key in an object that isn't in the list of
+ * allowed keys. This catches typos that would otherwise silently be ignored.
+ */
+static void check_keys(pctx *c, const json_value *obj, const char *what,
+        const char *const *allowed, size_t count)
+{
+    size_t i;
+
+    for (i=0; i < obj->count; i++) {
+        if (is_comment_key(obj->keys[i]))
+            continue;
+        if (find_name(allowed, count, obj->keys[i]) < 0)
+            perr(c, obj->items[i], "unknown key \"%s\" in %s", obj->keys[i],
+                    what);
+    }
+}
+
+static BOOL expect_type(pctx *c, const json_value *v, json_type type,
+        const char *what)
+{
+    if (!v) {
+        perr(c, NULL, "%s is missing", what);
+        return FALSE;
+    }
+    if (v->type != type) {
+        perr(c, v, "%s should be a%s %s, not %s", what,
+                (type == JSON_ARRAY || type == JSON_OBJECT) ? "n" : "",
+                json_type_name(type), json_type_name(v->type));
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL get_int(pctx *c, const json_value *v, const char *what, int min,
+        int max, int *out)
+{
+    if (!expect_type(c, v, JSON_NUMBER, what))
+        return FALSE;
+    if (v->number != floor(v->number)) {
+        perr(c, v, "%s should be a whole number", what);
+        return FALSE;
+    }
+    if (v->number < min || v->number > max) {
+        perr(c, v, "%s should be between %d and %d (got %g)", what, min, max,
+                v->number);
+        return FALSE;
+    }
+    *out = (int)v->number;
+    return TRUE;
+}
+
+static BOOL get_name(pctx *c, const json_value *v, const char *what,
+        const char *const *names, size_t count, int *out)
+{
+    int i;
+
+    if (!expect_type(c, v, JSON_STRING, what))
+        return FALSE;
+    i = find_name(names, count, v->string);
+    if (i < 0) {
+        perr(c, v, "\"%s\" is not a valid %s", v->string, what);
+        return FALSE;
+    }
+    *out = i;
+    return TRUE;
+}
+
+static BOOL get_point(pctx *c, const json_value *v, const char *what,
+        plando_point *pt)
+{
+    static const char *const keys[] = { "x", "y" };
+    char buf[128];
+    int x, y;
+    BOOL ok;
+
+    if (!expect_type(c, v, JSON_OBJECT, what))
+        return FALSE;
+    check_keys(c, v, what, keys, 2);
+    snprintf(buf, sizeof(buf), "%s x", what);
+    ok = get_int(c, json_get(v, "x"), buf, 0, 119, &x);
+    snprintf(buf, sizeof(buf), "%s y", what);
+    ok = get_int(c, json_get(v, "y"), buf, 0, 119, &y) && ok;
+    if (ok) {
+        pt->x = (uint8_t)x;
+        pt->y = (uint8_t)y;
+    }
+    return ok;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Section parsers                                                           */
+/* ------------------------------------------------------------------------ */
+
+static BOOL point_eq(plando_point a, plando_point b)
+{
+    return a.x == b.x && a.y == b.y;
+}
+
+static void parse_world(pctx *c, const json_value *world)
+{
+    static const char *const keys[] = {
+        "tiles", "locations", "charlock_structure", "rainbow_drop",
+        "rainbow_bridge", "return_point", "search_spot"
+    };
+    dw_plando *p = c->p;
+    const json_value *tiles, *row, *locs, *v;
+    const char *ch;
+    size_t x, y;
+    int i, j, inside_tantegel = 0, inside_garinham = 0;
+    char what[64];
+    plando_point cl;
+
+    if (!expect_type(c, world, JSON_OBJECT, "\"world\""))
+        return;
+    check_keys(c, world, "\"world\"", keys, sizeof(keys) / sizeof(char*));
+    p->has_world = TRUE;
+
+    /* the tiles */
+    tiles = json_get(world, "tiles");
+    if (expect_type(c, tiles, JSON_ARRAY, "world \"tiles\"")) {
+        if (tiles->count != 120) {
+            perr(c, tiles, "world \"tiles\" should have 120 rows (has %d)",
+                    (int)tiles->count);
+        } else {
+            for (y=0; y < 120; y++) {
+                row = tiles->items[y];
+                snprintf(what, sizeof(what), "world tile row %d", (int)y);
+                if (!expect_type(c, row, JSON_STRING, what))
+                    continue;
+                if (strlen(row->string) != 120) {
+                    perr(c, row, "world tile row %d should be 120 characters "
+                            "long (is %d)", (int)y, (int)strlen(row->string));
+                    continue;
+                }
+                for (x=0; x < 120; x++) {
+                    ch = strchr(tile_chars, row->string[x]);
+                    if (!row->string[x] || !ch) {
+                        perr(c, row, "invalid tile '%c' at x=%d, y=%d. Valid "
+                                "tiles are %s", row->string[x], (int)x, (int)y,
+                                tile_chars);
+                        break;
+                    }
+                    p->tiles[x][y] = (uint8_t)(ch - tile_chars);
+                }
+            }
+        }
+    }
+
+    /* the town/cave/castle locations */
+    locs = json_get(world, "locations");
+    if (expect_type(c, locs, JSON_OBJECT, "world \"locations\"")) {
+        check_keys(c, locs, "world \"locations\"", location_names,
+                PLANDO_LOC_COUNT);
+        for (i=0; i < PLANDO_LOC_COUNT; i++) {
+            v = json_get(locs, location_names[i]);
+            snprintf(what, sizeof(what), "location \"%s\"", location_names[i]);
+            p->placement[i] = PLANDO_PLACE_OVERWORLD;
+            p->border[i] = PLANDO_UNSET;
+            if (v && v->type == JSON_STRING && i >= PLANDO_FIRST_CAVE) {
+                if (!strcmp(v->string, "inside_tantegel")) {
+                    p->placement[i] = PLANDO_PLACE_IN_TANTEGEL;
+                    inside_tantegel++;
+                } else if (!strcmp(v->string, "inside_garinham")) {
+                    p->placement[i] = PLANDO_PLACE_IN_GARINHAM;
+                    inside_garinham++;
+                } else {
+                    perr(c, v, "%s should be {\"x\": .., \"y\": ..}, "
+                            "\"inside_tantegel\" or \"inside_garinham\"",
+                            what);
+                }
+                continue;
+            }
+            if (location_border_map[i] != NO_MAP && v
+                    && v->type == JSON_OBJECT && json_get(v, "border")) {
+                /* towns may also specify their border tile */
+                static const char *const town_keys[] = { "x", "y", "border" };
+                check_keys(c, v, what, town_keys, 3);
+                get_int(c, json_get(v, "x"), "location x", 0, 119, &j);
+                p->loc[i].x = j;
+                get_int(c, json_get(v, "y"), "location y", 0, 119, &j);
+                p->loc[i].y = j;
+                get_name(c, json_get(v, "border"), "border (grass, desert, "
+                        "hills, brick, swamp, forest, water, block, mountain)",
+                        border_names, BORDER_NAME_COUNT, &p->border[i]);
+                continue;
+            }
+            get_point(c, v, what, &p->loc[i]);
+        }
+        if (inside_tantegel != 1)
+            perr(c, locs, "exactly one cave/shrine must be \"inside_tantegel\""
+                    " (the stairs in Tantegel's courtyard), found %d",
+                    inside_tantegel);
+        if (inside_garinham != 1)
+            perr(c, locs, "exactly one cave/shrine must be \"inside_garinham\""
+                    " (the stairs in Garinham), found %d", inside_garinham);
+        if (c->errors)
+            return;
+
+        /* no two entrances on the same tile */
+        for (i=0; i < PLANDO_LOC_COUNT; i++) {
+            if (p->placement[i] != PLANDO_PLACE_OVERWORLD)
+                continue;
+            for (j=i+1; j < PLANDO_LOC_COUNT; j++) {
+                if (p->placement[j] == PLANDO_PLACE_OVERWORLD
+                        && point_eq(p->loc[i], p->loc[j]))
+                    perr(c, locs, "\"%s\" and \"%s\" are both at (%d, %d)",
+                            location_names[i], location_names[j],
+                            p->loc[i].x, p->loc[i].y);
+            }
+        }
+    }
+
+    /* charlock options */
+    v = json_get(world, "charlock_structure");
+    if (v) {
+        if (expect_type(c, v, JSON_BOOL, "\"charlock_structure\""))
+            p->stamp_charlock = v->boolean;
+    }
+    cl = p->loc[PLANDO_LOC_CHARLOCK];
+    if (p->stamp_charlock && !c->errors) {
+        if (cl.x < 3 || cl.x > 116 || cl.y < 3 || cl.y > 116) {
+            perr(c, v, "Charlock must be at least 3 tiles from the edge of the"
+                    " map to use \"charlock_structure\"");
+        }
+        for (i=0; i < PLANDO_LOC_COUNT; i++) {
+            if (i == PLANDO_LOC_CHARLOCK
+                    || p->placement[i] != PLANDO_PLACE_OVERWORLD)
+                continue;
+            if (abs(p->loc[i].x - cl.x) <= 3 && abs(p->loc[i].y - cl.y) <= 3)
+                perr(c, v, "\"%s\" is inside the Charlock structure",
+                        location_names[i]);
+        }
+    }
+
+    v = json_get(world, "rainbow_drop");
+    if (v)
+        p->has_rainbow_drop = get_point(c, v, "\"rainbow_drop\"",
+                &p->rainbow_drop);
+    v = json_get(world, "rainbow_bridge");
+    if (v)
+        p->has_rainbow_bridge = get_point(c, v, "\"rainbow_bridge\"",
+                &p->rainbow_bridge);
+    v = json_get(world, "return_point");
+    if (v)
+        p->has_return_point = get_point(c, v, "\"return_point\"",
+                &p->return_point);
+
+    /* search spot for the overworld, (83, 113) in the original game */
+    p->search_spot.x = 83;
+    p->search_spot.y = 113;
+    v = json_get(world, "search_spot");
+    if (v)
+        get_point(c, v, "\"search_spot\"", &p->search_spot);
+}
+
+static void parse_treasures(pctx *c, const json_value *t)
+{
+    static const char *const keys[] = { "chests", "search" };
+    static const char *const chest_keys[] = { "map", "x", "y", "item" };
+    dw_plando *p = c->p;
+    const json_value *chests, *chest, *search;
+    dw_chest *dc;
+    size_t i, j;
+    int map, x, y, item;
+    char what[64];
+    BOOL ok;
+
+    if (!expect_type(c, t, JSON_OBJECT, "\"treasures\""))
+        return;
+    check_keys(c, t, "\"treasures\"", keys, 2);
+    p->has_treasures = TRUE;
+
+    chests = json_get(t, "chests");
+    if (expect_type(c, chests, JSON_ARRAY, "treasures \"chests\"")) {
+        if (chests->count > PLANDO_MAX_CHESTS) {
+            perr(c, chests, "there can be at most %d chests (found %d)",
+                    PLANDO_MAX_CHESTS, (int)chests->count);
+        } else {
+            for (i=0; i < chests->count; i++) {
+                chest = chests->items[i];
+                snprintf(what, sizeof(what), "chest #%d", (int)i + 1);
+                if (!expect_type(c, chest, JSON_OBJECT, what))
+                    continue;
+                check_keys(c, chest, what, chest_keys, 4);
+                ok = get_name(c, json_get(chest, "map"), "chest map",
+                        map_names, MAP_NAME_COUNT, &map);
+                ok = get_int(c, json_get(chest, "x"), "chest x", 0, 255, &x)
+                        && ok;
+                ok = get_int(c, json_get(chest, "y"), "chest y", 0, 255, &y)
+                        && ok;
+                ok = get_name(c, json_get(chest, "item"), "chest item",
+                        item_names, ITEM_NAME_COUNT, &item) && ok;
+                if (!ok)
+                    continue;
+                if (item == 0) {
+                    perr(c, chest, "%s can't be empty (\"none\"). Leave the "
+                            "chest out instead", what);
+                    continue;
+                }
+                if (!plando_chest_spot_valid(map, x, y)) {
+                    perr(c, chest, "%s: (%s, %d, %d) is not a valid chest "
+                            "location. See PLANDO.md for the list.", what,
+                            map_names[map], x, y);
+                    continue;
+                }
+                dc = &p->chests[p->chest_count++];
+                dc->map = map;
+                dc->x = x;
+                dc->y = y;
+                dc->item = item;
+            }
+        }
+        /* The game tracks opened chests by their x/y coordinates only, so two
+         * chests can't share coordinates, even on different maps. */
+        for (i=0; i < p->chest_count; i++) {
+            for (j=i+1; j < p->chest_count; j++) {
+                if (p->chests[i].x == p->chests[j].x
+                        && p->chests[i].y == p->chests[j].y) {
+                    perr(c, chests, "chests in %s and %s are both at (%d, %d)."
+                            " The game tracks opened chests by coordinates "
+                            "only, so this isn't allowed.",
+                            map_names[p->chests[i].map],
+                            map_names[p->chests[j].map], p->chests[i].x,
+                            p->chests[i].y);
+                }
+            }
+        }
+    }
+
+    search = json_get(t, "search");
+    if (search) {
+        if (expect_type(c, search, JSON_OBJECT, "treasures \"search\"")) {
+            check_keys(c, search, "treasures \"search\"", search_names, 3);
+            for (i=0; i < 3; i++) {
+                snprintf(what, sizeof(what), "search item \"%s\"",
+                        search_names[i]);
+                chest = json_get(search, search_names[i]);
+                if (chest && get_name(c, chest, what, item_names,
+                        ITEM_NAME_COUNT, &item))
+                    p->search_items[i] = item;
+            }
+        }
+    }
+}
+
+static void parse_spell(pctx *c, const json_value *v, int which, int *fields)
+{
+    static const char *const keys[] = { "type", "chance" };
+    char what[64];
+    int type, chance;
+
+    snprintf(what, sizeof(what), "\"spell%d\"", which);
+    if (!expect_type(c, v, JSON_OBJECT, what))
+        return;
+    check_keys(c, v, what, keys, 2);
+    if (json_get(v, "type")) {
+        if (get_name(c, json_get(v, "type"), which == 1 ? "spell1 type "
+                "(sleep, stopspell, heal, healmore)" : "spell2 type (hurt, "
+                "hurtmore, fire_breath, strong_fire_breath)",
+                which == 1 ? spell1_types : spell2_types, 4, &type))
+            fields[which == 1 ? PE_SPELL1_TYPE : PE_SPELL2_TYPE] = type;
+    }
+    if (json_get(v, "chance")) {
+        if (get_int(c, json_get(v, "chance"), "spell chance", 0, 75, &chance)) {
+            if (chance % 25)
+                perr(c, v, "spell chance must be 0, 25, 50 or 75");
+            else
+                fields[which == 1 ? PE_SPELL1_CHANCE : PE_SPELL2_CHANCE] =
+                        chance / 25;
+        }
+    }
+}
+
+static void parse_enemies(pctx *c, const json_value *enemies)
+{
+    static const char *const keys[] = {
+        "hp", "str", "agi", "xp", "gold", "sleep_resist", "stopspell_resist",
+        "hurt_resist", "dodge", "spell1", "spell2"
+    };
+    size_t i;
+    int e, f, val;
+    const json_value *enemy, *v;
+    char what[96];
+
+    if (!expect_type(c, enemies, JSON_OBJECT, "\"enemies\""))
+        return;
+    for (i=0; i < enemies->count; i++) {
+        if (is_comment_key(enemies->keys[i]))
+            continue;
+        e = find_name(enemy_names, PLANDO_ENEMY_COUNT, enemies->keys[i]);
+        enemy = enemies->items[i];
+        if (e < 0) {
+            perr(c, enemy, "unknown enemy \"%s\"", enemies->keys[i]);
+            continue;
+        }
+        snprintf(what, sizeof(what), "enemy \"%s\"", enemy_names[e]);
+        if (!expect_type(c, enemy, JSON_OBJECT, what))
+            continue;
+        check_keys(c, enemy, what, keys, sizeof(keys) / sizeof(char*));
+        for (f=0; f <= PE_DODGE; f++) {
+            v = json_get(enemy, enemy_field_names[f]);
+            if (!v)
+                continue;
+            snprintf(what, sizeof(what), "%s \"%s\"", enemy_names[e],
+                    enemy_field_names[f]);
+            if (get_int(c, v, what, 0, enemy_field_max[f], &val))
+                c->p->enemy[e][f] = val;
+        }
+        if ((v = json_get(enemy, "spell1")))
+            parse_spell(c, v, 1, c->p->enemy[e]);
+        if ((v = json_get(enemy, "spell2")))
+            parse_spell(c, v, 2, c->p->enemy[e]);
+    }
+}
+
+static void parse_spikes(pctx *c, const json_value *spikes)
+{
+    int i, e;
+    const json_value *v;
+
+    if (!expect_type(c, spikes, JSON_OBJECT, "\"fixed_encounters\""))
+        return;
+    check_keys(c, spikes, "\"fixed_encounters\"", spike_names, 3);
+    for (i=0; i < 3; i++) {
+        v = json_get(spikes, spike_names[i]);
+        if (v && get_name(c, v, "enemy", enemy_names, RED_DRAGON + 1, &e))
+            c->p->spikes[i] = e;
+    }
+}
+
+static BOOL parse_stat_block(pctx *c, const json_value *v, const char *what,
+        int *out)
+{
+    int i;
+    char buf[96];
+    BOOL ok = TRUE;
+
+    if (!expect_type(c, v, JSON_OBJECT, what))
+        return FALSE;
+    check_keys(c, v, what, stat_names, 4);
+    for (i=0; i < 4; i++) {
+        snprintf(buf, sizeof(buf), "%s \"%s\"", what, stat_names[i]);
+        ok = get_int(c, json_get(v, stat_names[i]), buf, 0, 255, &out[i])
+                && ok;
+    }
+    return ok;
+}
+
+static void parse_player(pctx *c, const json_value *player)
+{
+    static const char *const keys[] = {
+        "base_stats", "stat_gains", "xp", "spells", "spell_costs"
+    };
+    dw_plando *p = c->p;
+    const json_value *v, *item;
+    size_t i;
+    int j, total[4], level;
+    char what[64];
+
+    if (!expect_type(c, player, JSON_OBJECT, "\"player\""))
+        return;
+    check_keys(c, player, "\"player\"", keys, sizeof(keys) / sizeof(char*));
+
+    if ((v = json_get(player, "base_stats")))
+        p->has_base_stats = parse_stat_block(c, v, "\"base_stats\"",
+                p->base_stats);
+
+    if ((v = json_get(player, "stat_gains"))
+            && expect_type(c, v, JSON_ARRAY, "\"stat_gains\"")) {
+        if (v->count != 29) {
+            perr(c, v, "\"stat_gains\" needs 29 entries (levels 2 to 30), "
+                    "found %d", (int)v->count);
+        } else {
+            p->has_gains = TRUE;
+            for (i=0; i < 29; i++) {
+                snprintf(what, sizeof(what), "stat gain for level %d",
+                        (int)i + 2);
+                p->has_gains = parse_stat_block(c, v->items[i], what,
+                        p->gains[i]) && p->has_gains;
+            }
+        }
+    }
+    if (p->has_base_stats && p->has_gains) {
+        memcpy(total, p->base_stats, sizeof(total));
+        for (i=0; i < 29; i++) {
+            for (j=0; j < 4; j++) {
+                total[j] += p->gains[i][j];
+                if (total[j] > 255) {
+                    perr(c, v, "%s would be %d at level %d. The maximum is "
+                            "255", stat_names[j], total[j], (int)i + 2);
+                    total[j] = -1000; /* only report once */
+                }
+            }
+        }
+    }
+
+    if ((v = json_get(player, "xp"))
+            && expect_type(c, v, JSON_ARRAY, "\"xp\"")) {
+        if (v->count != 29) {
+            perr(c, v, "\"xp\" needs 29 entries (levels 2 to 30), found %d",
+                    (int)v->count);
+        } else {
+            p->has_xp = TRUE;
+            for (i=0; i < 29; i++) {
+                snprintf(what, sizeof(what), "xp for level %d", (int)i + 2);
+                p->has_xp = get_int(c, v->items[i], what, 0, 65535, &p->xp[i])
+                        && p->has_xp;
+                if (p->has_xp && i && p->xp[i] < p->xp[i-1])
+                    pwarn(v->items[i], "xp for level %d is lower than for "
+                            "level %d", (int)i + 2, (int)i + 1);
+            }
+        }
+    }
+
+    if ((v = json_get(player, "spells"))
+            && expect_type(c, v, JSON_OBJECT, "\"spells\"")) {
+        p->has_spells = TRUE;
+        check_keys(c, v, "\"spells\"", spell_names, 10);
+        for (j=0; j < 10; j++) {
+            item = json_get(v, spell_names[j]);
+            p->spell_level[j] = 0;
+            if (!item || item->type == JSON_NULL)
+                continue;
+            snprintf(what, sizeof(what), "level for spell \"%s\" (0 = never)",
+                    spell_names[j]);
+            if (get_int(c, item, what, 0, 30, &level))
+                p->spell_level[j] = level;
+        }
+    }
+
+    if ((v = json_get(player, "spell_costs"))
+            && expect_type(c, v, JSON_OBJECT, "\"spell_costs\"")) {
+        check_keys(c, v, "\"spell_costs\"", spell_names, 10);
+        for (j=0; j < 10; j++) {
+            item = json_get(v, spell_names[j]);
+            snprintf(what, sizeof(what), "cost for spell \"%s\"",
+                    spell_names[j]);
+            if (item)
+                get_int(c, item, what, 0, 255, &p->spell_cost[j]);
+        }
+    }
+}
+
+static BOOL is_sellable(int item)
+{
+    return item != ERDRICKS_SWORD && item != ERDRICKS_ARMOR;
+}
+
+static void parse_shops(pctx *c, const json_value *shops)
+{
+    static const char *const keys[] = { "weapon_shops", "prices" };
+    dw_plando *p = c->p;
+    const json_value *v, *shop;
+    size_t i, j, k;
+    int s, item, price;
+    char what[64];
+
+    if (!expect_type(c, shops, JSON_OBJECT, "\"shops\""))
+        return;
+    check_keys(c, shops, "\"shops\"", keys, 2);
+
+    if ((v = json_get(shops, "weapon_shops"))
+            && expect_type(c, v, JSON_OBJECT, "\"weapon_shops\"")) {
+        check_keys(c, v, "\"weapon_shops\"", shop_names, PLANDO_SHOP_COUNT);
+        for (s=0; s < PLANDO_SHOP_COUNT; s++) {
+            shop = json_get(v, shop_names[s]);
+            if (!shop)
+                continue;
+            snprintf(what, sizeof(what), "weapon shop \"%s\"", shop_names[s]);
+            if (!expect_type(c, shop, JSON_ARRAY, what))
+                continue;
+            if (shop->count < 1 || shop->count > PLANDO_SHOP_MAX_ITEMS) {
+                perr(c, shop, "%s must have between 1 and %d items", what,
+                        PLANDO_SHOP_MAX_ITEMS);
+                continue;
+            }
+            p->has_shop[s] = TRUE;
+            for (i=0; i < shop->count; i++) {
+                if (!get_name(c, shop->items[i], "equipment", equipment_names,
+                        PLANDO_EQUIPMENT_COUNT, &item)) {
+                    p->has_shop[s] = FALSE;
+                    continue;
+                }
+                if (!is_sellable(item)) {
+                    perr(c, shop->items[i], "%s can't be sold in shops",
+                            equipment_names[item]);
+                    p->has_shop[s] = FALSE;
+                    continue;
+                }
+                for (k=0; k < i; k++) {
+                    if (p->shop_items[s][k] == item) {
+                        perr(c, shop->items[i], "%s is listed twice in %s",
+                                equipment_names[item], what);
+                        p->has_shop[s] = FALSE;
+                    }
+                }
+                p->shop_items[s][i] = item;
+            }
+            p->shop_len[s] = shop->count;
+        }
+    }
+
+    if ((v = json_get(shops, "prices"))
+            && expect_type(c, v, JSON_OBJECT, "\"prices\"")) {
+        for (j=0; j < v->count; j++) {
+            if (is_comment_key(v->keys[j]))
+                continue;
+            item = find_name(equipment_names, PLANDO_EQUIPMENT_COUNT,
+                    v->keys[j]);
+            if (item < 0) {
+                perr(c, v->items[j], "unknown equipment \"%s\" in \"prices\"",
+                        v->keys[j]);
+                continue;
+            }
+            snprintf(what, sizeof(what), "price of %s", equipment_names[item]);
+            if (get_int(c, v->items[j], what, 0, 65535, &price))
+                p->price[item] = price;
+        }
+    }
+}
+
+static void parse_encounters(pctx *c, const json_value *enc)
+{
+    static const char *const keys[] = { "zones", "overworld", "dungeons" };
+    dw_plando *p = c->p;
+    const json_value *v, *zone, *row;
+    size_t i, j;
+    int e, z;
+    char what[96];
+
+    if (!expect_type(c, enc, JSON_OBJECT, "\"encounters\""))
+        return;
+    check_keys(c, enc, "\"encounters\"", keys, 3);
+
+    if ((v = json_get(enc, "zones"))
+            && expect_type(c, v, JSON_ARRAY, "encounter \"zones\"")) {
+        if (v->count != PLANDO_ZONE_COUNT) {
+            perr(c, v, "encounter \"zones\" needs exactly %d entries (use null "
+                    "to leave a zone unchanged), found %d", PLANDO_ZONE_COUNT,
+                    (int)v->count);
+        } else {
+            for (i=0; i < PLANDO_ZONE_COUNT; i++) {
+                zone = v->items[i];
+                if (zone->type == JSON_NULL)
+                    continue;
+                snprintf(what, sizeof(what), "zone %d", (int)i);
+                if (!expect_type(c, zone, JSON_ARRAY, what))
+                    continue;
+                if (zone->count != 5) {
+                    perr(c, zone, "zone %d needs exactly 5 enemies (repeat "
+                            "enemies to make them more common)", (int)i);
+                    continue;
+                }
+                p->has_zone[i] = TRUE;
+                for (j=0; j < 5; j++) {
+                    /* the dragonlord can't be a random encounter */
+                    if (get_name(c, zone->items[j], "enemy for a zone (slime "
+                            "through red_dragon)", enemy_names, RED_DRAGON + 1,
+                            &e))
+                        p->zones[i][j] = e;
+                    else
+                        p->has_zone[i] = FALSE;
+                }
+            }
+        }
+    }
+
+    if ((v = json_get(enc, "overworld"))
+            && expect_type(c, v, JSON_ARRAY, "encounter \"overworld\"")) {
+        if (v->count != 8) {
+            perr(c, v, "encounter \"overworld\" needs 8 rows of 8 zones");
+        } else {
+            p->has_ow_zones = TRUE;
+            for (i=0; i < 8; i++) {
+                row = v->items[i];
+                snprintf(what, sizeof(what), "overworld zone row %d", (int)i);
+                if (!expect_type(c, row, JSON_ARRAY, what)
+                        || row->count != 8) {
+                    if (row->type == JSON_ARRAY)
+                        perr(c, row, "%s needs 8 zones", what);
+                    p->has_ow_zones = FALSE;
+                    continue;
+                }
+                for (j=0; j < 8; j++) {
+                    snprintf(what, sizeof(what), "overworld zone at row %d "
+                            "column %d", (int)i, (int)j);
+                    if (get_int(c, row->items[j], what, 0, PLANDO_OW_ZONE_MAX,
+                            &z))
+                        p->ow_zones[i][j] = z;
+                    else
+                        p->has_ow_zones = FALSE;
+                }
+            }
+        }
+    }
+
+    if ((v = json_get(enc, "dungeons"))
+            && expect_type(c, v, JSON_OBJECT, "encounter \"dungeons\"")) {
+        check_keys(c, v, "encounter \"dungeons\"", dungeon_zone_names,
+                PLANDO_DUNGEON_ZONES);
+        for (i=0; i < PLANDO_DUNGEON_ZONES; i++) {
+            zone = json_get(v, dungeon_zone_names[i]);
+            snprintf(what, sizeof(what), "zone for \"%s\"",
+                    dungeon_zone_names[i]);
+            if (zone)
+                get_int(c, zone, what, 0, PLANDO_ZONE_COUNT - 1,
+                        &p->dungeon_zone[i]);
+        }
+    }
+}
+
+static void parse_seed(pctx *c, const json_value *v)
+{
+    char *end;
+
+    if (v->type == JSON_NUMBER) {
+        if (v->number < 0 || v->number != floor(v->number)
+                || v->number > 9007199254740992.0) {
+            perr(c, v, "\"seed\" should be a non-negative whole number (use "
+                    "a string for very large seeds)");
+            return;
+        }
+        c->p->seed = (uint64_t)v->number;
+    } else if (v->type == JSON_STRING) {
+        c->p->seed = strtoull(v->string, &end, 10);
+        if (!*v->string || *end) {
+            perr(c, v, "\"seed\" should be a number");
+            return;
+        }
+    } else {
+        perr(c, v, "\"seed\" should be a number");
+        return;
+    }
+    c->p->has_seed = TRUE;
+}
+
+dw_plando *plando_parse(const char *text)
+{
+    static const char *const keys[] = {
+        "format", "version", "name", "flags", "seed", "world", "treasures",
+        "enemies", "fixed_encounters", "player", "shops", "encounters"
+    };
+    char err[256];
+    json_value *root, *v;
+    dw_plando *p;
+    pctx c;
+    int version, i, j;
+
+    root = json_parse(text, err, sizeof(err));
+    if (!root) {
+        fprintf(stderr, "Unable to read plando file. %s\n", err);
+        return NULL;
+    }
+
+    p = calloc(1, sizeof(dw_plando));
+    c.p = p;
+    c.errors = 0;
+    for (i=0; i < PLANDO_ENEMY_COUNT; i++)
+        for (j=0; j < PE_FIELD_COUNT; j++)
+            p->enemy[i][j] = PLANDO_UNSET;
+    for (i=0; i < 3; i++)
+        p->spikes[i] = PLANDO_UNSET;
+    for (i=0; i < 10; i++)
+        p->spell_cost[i] = PLANDO_UNSET;
+    for (i=0; i < PLANDO_EQUIPMENT_COUNT; i++)
+        p->price[i] = PLANDO_UNSET;
+    for (i=0; i < PLANDO_DUNGEON_ZONES; i++)
+        p->dungeon_zone[i] = PLANDO_UNSET;
+    strcpy(p->name, "Plando");
+
+    if (!expect_type(&c, root, JSON_OBJECT, "The plando file")) {
+        json_free(root);
+        free(p);
+        return NULL;
+    }
+    check_keys(&c, root, "the plando file", keys, sizeof(keys) / sizeof(char*));
+
+    v = json_get(root, "format");
+    if (v && (v->type != JSON_STRING || strcmp(v->string, PLANDO_FORMAT_NAME)))
+        perr(&c, v, "\"format\" should be \"%s\"", PLANDO_FORMAT_NAME);
+    v = json_get(root, "version");
+    if (v && get_int(&c, v, "\"version\"", 0, 1000, &version)
+            && version > PLANDO_FORMAT_VERSION)
+        perr(&c, v, "this plando file is version %d, but this program only "
+                "supports up to version %d", version, PLANDO_FORMAT_VERSION);
+
+    if ((v = json_get(root, "name"))
+            && expect_type(&c, v, JSON_STRING, "\"name\"")) {
+        strncpy(p->name, v->string, sizeof(p->name) - 1);
+    }
+    if ((v = json_get(root, "flags"))
+            && expect_type(&c, v, JSON_STRING, "\"flags\"")) {
+        if (strlen(v->string) > 40) {
+            perr(&c, v, "\"flags\" is too long");
+        } else {
+            strcpy(p->flags, v->string);
+            p->has_flags = TRUE;
+        }
+    }
+    if ((v = json_get(root, "seed")))
+        parse_seed(&c, v);
+
+    if ((v = json_get(root, "world")))
+        parse_world(&c, v);
+    if ((v = json_get(root, "treasures")))
+        parse_treasures(&c, v);
+    if ((v = json_get(root, "enemies")))
+        parse_enemies(&c, v);
+    if ((v = json_get(root, "fixed_encounters")))
+        parse_spikes(&c, v);
+    if ((v = json_get(root, "player")))
+        parse_player(&c, v);
+    if ((v = json_get(root, "shops")))
+        parse_shops(&c, v);
+    if ((v = json_get(root, "encounters")))
+        parse_encounters(&c, v);
+
+    json_free(root);
+    if (c.errors) {
+        fprintf(stderr, "The plando file has %d error%s.\n", c.errors,
+                c.errors == 1 ? "" : "s");
+        free(p);
+        return NULL;
+    }
+    return p;
+}
+
+void plando_free(dw_plando *plando)
+{
+    free(plando);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Flags                                                                     */
+/* ------------------------------------------------------------------------ */
+
+/** Sets a multi-bit flag field to 0 if it has one of the listed values */
+static void clear_field_if(uint8_t *byte, uint8_t mask, int shift, int value)
+{
+    if (((*byte & mask) >> shift) == value)
+        *byte &= ~mask;
+}
+
+void plando_sanitize_flags(dw_rom *rom)
+{
+    uint8_t *f = rom->flags;
+    size_t i;
+
+    printf("Plando mode: turning off randomization flags...\n");
+
+    /* the first 13 bytes use 2 bits per flag: 01 = on, 10 = maybe.
+     * "Maybe" is random, so it becomes off. */
+    for (i=0; i < 13; i++)
+        f[i] &= 0x55;
+
+    f[0]  = 0;     /* shuffle chests, random chest locations, growth, map */
+    f[1]  = 0;     /* spells, shops, prices, xp requirements */
+    f[2]  &= ~0xcc;  /* heal/hurt before more (spells), stair shuffle */
+    f[5]  = 0;     /* attack patterns, zones, enemy stats, enemy drops */
+    f[6]  &= ~0xc0;  /* consistent stats (random enemy stats only) */
+    f[9]  &= ~0xc0;  /* no hurtmore: the plando decides spells */
+    f[10] &= ~0x3f;  /* no armor in charlock, rotate dungeons, big swamp */
+    f[13] = 0;       /* map size, very fast/fast xp, summer sale, guards */
+    f[14] &= ~0x80;  /* randomize music */
+
+    /* the rest are multi-valued options. Remove random values */
+    clear_field_if(&f[15], 0xc0, 6, 2);   /* inn in charlock: random */
+    clear_field_if(&f[15], 0xc0, 6, 3);
+    f[15] &= ~0x3f;  /* only healmore, shuffle inn prices, key prices */
+    f[16] &= ~0xec;  /* shuffle vendors, flute music, disguised dragonlord */
+    clear_field_if(&f[16], 0x03, 0, 2);   /* magic herbs: random */
+    clear_field_if(&f[16], 0x03, 0, 3);
+    clear_field_if(&f[17], 0x0c, 2, 2);   /* crit DL1 */
+    clear_field_if(&f[17], 0x0c, 2, 3);
+    clear_field_if(&f[17], 0x03, 0, 2);   /* crit DL2 */
+    clear_field_if(&f[17], 0x03, 0, 3);
+    if (CRIT_CHANCE(rom) == 4 || CRIT_CHANCE(rom) >= 6) {
+        /* random crit chance becomes vanilla */
+        f[17] = (f[17] & ~0x70) | 0x10;
+    }
+    clear_field_if(&f[18], 0xe0, 5, 5);   /* damage bonks: random amount */
+    clear_field_if(&f[18], 0xe0, 5, 7);
+    clear_field_if(&f[18], 0x18, 3, 2);   /* discardable flute */
+    clear_field_if(&f[18], 0x18, 3, 3);
+    clear_field_if(&f[18], 0x06, 1, 3);   /* formidable flute */
+    f[18] &= ~0x01;  /* level 1 radiant: the plando decides spells */
+    for (i=0; i < 4; i++) {               /* 2 bit fields: 2/3 = random */
+        clear_field_if(&f[19], 0xc0 >> (i*2), 6 - i*2, 2);
+        clear_field_if(&f[19], 0xc0 >> (i*2), 6 - i*2, 3);
+        clear_field_if(&f[20], 0xc0 >> (i*2), 6 - i*2, 2);
+        clear_field_if(&f[20], 0xc0 >> (i*2), 6 - i*2, 3);
+        clear_field_if(&f[23], 0xc0 >> (i*2), 6 - i*2, 2);
+        clear_field_if(&f[23], 0xc0 >> (i*2), 6 - i*2, 3);
+    }
+    f[19] &= ~0x03;  /* max keys: random */
+    f[20] &= ~0x30;  /* summer sale chance */
+    f[23] &= ~0x0f;  /* max herbs: random, random spell costs */
+    if (DWX_RUN_MECHANICS(rom) >= 5)
+        f[21] &= ~0xe0;
+    if (CHEST_GOLD_AMOUNT(rom) == 3 || CHEST_GOLD_AMOUNT(rom) >= 5)
+        f[21] &= ~0x1c;
+    f[21] &= ~0x03;  /* random princess location */
+    f[22] &= ~0x46;  /* level 1 repel, normalized xp/gold */
+    clear_field_if(&f[22], 0x18, 3, 3);   /* hints: one of the above */
+    clear_field_if(&f[24], 0x60, 5, 2);   /* masked locations */
+    clear_field_if(&f[24], 0x60, 5, 3);
+    if (BUILD_OPTIONS(rom) >= 4)
+        f[24] &= ~0x1c;
+    f[24] &= ~0x03;  /* random town entrances */
+}
+
+/* ------------------------------------------------------------------------ */
+/* Applying the plando to the ROM                                            */
+/* ------------------------------------------------------------------------ */
+
+static BOOL tile_walkable(uint8_t tile)
+{
+    return tile != TILE_WATER && tile != TILE_MOUNTAIN && tile != TILE_BLOCK;
+}
+
+static BOOL is_landmark_tile(uint8_t tile)
+{
+    return tile == TILE_TOWN || tile == TILE_CAVE || tile == TILE_CASTLE
+            || tile == TILE_STAIRS;
+}
+
+static dw_border_tile border_for_tile(uint8_t tile)
+{
+    switch(tile) {
+        case TILE_DESERT: return BORDER_DESERT;
+        case TILE_HILL:   return BORDER_HILL;
+        case TILE_SWAMP:  return BORDER_SWAMP;
+        case TILE_TREES:  return BORDER_TREES;
+        default:          return BORDER_GRASS;
+    }
+}
+
+BOOL plando_apply_treasures(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+
+    if (!p->has_treasures) {
+        /* the original game's chests (with the randomizer's changes) */
+        do_chest_flags(rom);
+        return TRUE;
+    }
+    plando_place_chests(rom, p->chests, p->chest_count, p->search_items);
+    return TRUE;
+}
+
+BOOL plando_apply_world(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+    dw_map *map = &rom->map;
+    dw_warp *warp;
+    int i, j, x, y, cx, cy, errors = 0;
+    uint8_t under;
+    BOOL found;
+    plando_point drop, bridge;
+
+    if (!p->has_world) {
+        printf("No world in the plando file, keeping the original map...\n");
+        if (OPEN_CHARLOCK(rom)) {
+            printf("Leaving Charlock open...\n");
+            map->tiles[map->rainbow_bridge->x][map->rainbow_bridge->y] =
+                    TILE_BRIDGE;
+            if (!map_encode(map)) {
+                fprintf(stderr, "Plando error: the original map has no room "
+                        "for the bridge that Open Charlock adds. Include a "
+                        "\"world\" in the plando file and simplify the map "
+                        "slightly.\n");
+                return FALSE;
+            }
+        }
+        return TRUE;
+    }
+    printf("Building the plando world map...\n");
+
+    memcpy(map->tiles, p->tiles, sizeof(map->tiles));
+    cx = p->loc[PLANDO_LOC_CHARLOCK].x;
+    cy = p->loc[PLANDO_LOC_CHARLOCK].y;
+
+    if (p->stamp_charlock) {
+        /* the same structure the randomizer builds for random maps */
+        for (i = -3; i <= 3; i++)
+            for (j = -3; j <= 3; j++)
+                if (i < 0 || j != 0)
+                    map->tiles[cx + i][cy + j] = TILE_BLOCK;
+        for (i = -2; i <= 2; i++)
+            for (j = -2; j <= 2; j++)
+                map->tiles[cx + i][cy + j] = TILE_WATER;
+        for (i = -1; i <= 1; i++)
+            for (j = -1; j <= 1; j++)
+                map->tiles[cx + i][cy + j] = TILE_SWAMP;
+    }
+
+    for (i=0; i < PLANDO_LOC_COUNT; i++) {
+        warp = &map->warps_from[location_warps[i]];
+        if (p->placement[i] == PLANDO_PLACE_IN_TANTEGEL) {
+            warp->map = TANTEGEL;
+            warp->x = 29;
+            warp->y = 29;
+            continue;
+        }
+        if (p->placement[i] == PLANDO_PLACE_IN_GARINHAM) {
+            warp->map = GARINHAM;
+            warp->x = 19;
+            warp->y = 0;
+            continue;
+        }
+        x = p->loc[i].x;
+        y = p->loc[i].y;
+        warp->map = OVERWORLD;
+        warp->x = x;
+        warp->y = y;
+        under = map->tiles[x][y];
+        if (is_landmark_tile(under)) {
+            /* The tile was drawn as a landmark already, so we have to guess
+             * what is under it. Do the same as the randomizer does. */
+            under = x > 0 ? map->tiles[x-1][y] : TILE_GRASS;
+            if (!tile_walkable(under) && x < 119)
+                under = map->tiles[x+1][y];
+        } else {
+            map->tiles[x][y] = location_tiles[i];
+        }
+        if (location_border_map[i] == NO_MAP)
+            continue;
+        if (p->border[i] != PLANDO_UNSET)
+            map->meta[location_border_map[i]].border = p->border[i];
+        else
+            map->meta[location_border_map[i]].border = border_for_tile(under);
+    }
+
+    /* make sure no landmark tiles are left without a warp */
+    for (x=0; x < 120; x++) {
+        for (y=0; y < 120; y++) {
+            if (!is_landmark_tile(map->tiles[x][y]))
+                continue;
+            found = FALSE;
+            for (i=0; i < PLANDO_LOC_COUNT; i++) {
+                if (p->placement[i] == PLANDO_PLACE_OVERWORLD
+                        && p->loc[i].x == x && p->loc[i].y == y)
+                    found = TRUE;
+            }
+            if (!found) {
+                fprintf(stderr, "Plando error: there is a town/cave/castle/"
+                        "stairs tile at (%d, %d) which isn't one of the locations\n",
+                        x, y);
+                errors++;
+            }
+        }
+    }
+
+    /* the rainbow bridge */
+    drop.x = cx + 3;
+    drop.y = cy;
+    bridge.x = cx + 2;
+    bridge.y = cy;
+    if (p->has_rainbow_drop)
+        drop = p->rainbow_drop;
+    if (p->has_rainbow_bridge)
+        bridge = p->rainbow_bridge;
+    if (drop.x > 119 || bridge.x > 119) {
+        fprintf(stderr, "Plando error: the default rainbow bridge location "
+                "is off the map. Set \"rainbow_drop\" and \"rainbow_bridge\"\n");
+        errors++;
+    }
+    map->rainbow_drop->x = drop.x;
+    map->rainbow_drop->y = drop.y;
+    map->rainbow_bridge->x = bridge.x;
+    map->rainbow_bridge->y = bridge.y;
+    if (OPEN_CHARLOCK(rom)) {
+        printf("Leaving Charlock open...\n");
+        if (bridge.x < 120)
+            map->tiles[bridge.x][bridge.y] = TILE_BRIDGE;
+    }
+
+    /* Tantegel: Gwaelin's love and where return/wings take you */
+    x = p->loc[PLANDO_LOC_TANTEGEL].x;
+    y = p->loc[PLANDO_LOC_TANTEGEL].y;
+    map->love_calc->x = x;
+    map->love_calc->y = y;
+    if (p->has_return_point) {
+        map->return_point->x = p->return_point.x;
+        map->return_point->y = p->return_point.y;
+    } else if (y < 119 && tile_walkable(map->tiles[x][y+1])) {
+        map->return_point->x = x;
+        map->return_point->y = y+1;
+    } else if (y > 0 && tile_walkable(map->tiles[x][y-1])) {
+        map->return_point->x = x;
+        map->return_point->y = y-1;
+    } else if (x > 0 && tile_walkable(map->tiles[x-1][y])) {
+        map->return_point->x = x-1;
+        map->return_point->y = y;
+    } else if (x < 119 && tile_walkable(map->tiles[x+1][y])) {
+        map->return_point->x = x+1;
+        map->return_point->y = y;
+    } else {
+        fprintf(stderr, "Plando error: Tantegel has no walkable tile next to "
+                "it for Return and Wings. Set \"return_point\"\n");
+        errors++;
+    }
+
+    rom->search_table->x[0] = p->search_spot.x;
+    rom->search_table->y[0] = p->search_spot.y;
+    if (!tile_walkable(map->tiles[p->search_spot.x][p->search_spot.y]))
+        pwarn(NULL, "the overworld search spot (%d, %d) can't be walked on",
+                p->search_spot.x, p->search_spot.y);
+
+    if (errors)
+        return FALSE;
+
+    if (!map_encode(map)) {
+        fprintf(stderr, "Plando error: the world map is too complex to fit in "
+                "the ROM. Try using larger areas of the same tile.\n");
+        return FALSE;
+    }
+    return TRUE;
+}
+
+void plando_apply_spikes(dw_rom *rom)
+{
+    int i;
+
+    for (i=0; i < 3; i++) {
+        if (rom->plando->spikes[i] != PLANDO_UNSET)
+            rom->spike_table->monster[i] = rom->plando->spikes[i];
+    }
+}
+
+void plando_apply_encounters(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+    int i, j, index;
+
+    for (i=0; i < PLANDO_ZONE_COUNT; i++) {
+        if (p->has_zone[i])
+            memcpy(&rom->zones[i * 5], p->zones[i], 5);
+    }
+    if (p->has_ow_zones) {
+        for (i=0; i < 8; i++) {
+            for (j=0; j < 8; j++) {
+                index = j + 8 * i;
+                if (index & 1) {
+                    rom->zone_layout[index / 2] &= 0xf0;
+                    rom->zone_layout[index / 2] |= p->ow_zones[i][j];
+                } else {
+                    rom->zone_layout[index / 2] &= 0x0f;
+                    rom->zone_layout[index / 2] |= p->ow_zones[i][j] << 4;
+                }
+            }
+        }
+    }
+    if (p->dungeon_zone[0] != PLANDO_UNSET)
+        rom->content[ZONE_CHARLOCK_ADDR] = p->dungeon_zone[0];
+    if (p->dungeon_zone[1] != PLANDO_UNSET)
+        rom->content[ZONE_HAUKSNESS_ADDR] = p->dungeon_zone[1];
+    if (p->dungeon_zone[2] != PLANDO_UNSET)
+        rom->content[ZONE_CHARLOCK_THRONE_ADDR] = p->dungeon_zone[2];
+    for (i=3; i < PLANDO_DUNGEON_ZONES; i++) {
+        if (p->dungeon_zone[i] != PLANDO_UNSET)
+            rom->content[DUNGEON_ZONE_TABLE + i - 3] = p->dungeon_zone[i];
+    }
+}
+
+BOOL plando_apply_shops(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+    uint8_t region[SHOP_REGION_SIZE], *src, *end;
+    size_t len = 0, shop, i;
+
+    for (i=0; i < PLANDO_EQUIPMENT_COUNT; i++) {
+        if (p->price[i] != PLANDO_UNSET) {
+            rom->weapon_prices[i] = p->price[i];
+            rom->weapon_price_display[i] = p->price[i];
+        }
+    }
+
+    src = rom->weapon_shops;
+    end = rom->weapon_shops + SHOP_REGION_SIZE;
+    memset(region, 0xff, sizeof(region));
+    /* 7 weapon shops followed by 5 item shops */
+    for (shop=0; shop < 12; shop++) {
+        if (shop < PLANDO_SHOP_COUNT && p->has_shop[shop]) {
+            for (i=0; i < p->shop_len[shop]; i++) {
+                if (len >= SHOP_REGION_SIZE)
+                    goto too_big;
+                region[len++] = p->shop_items[shop][i];
+            }
+            if (len >= SHOP_REGION_SIZE)
+                goto too_big;
+            region[len++] = SHOP_END;
+            while (src < end && *src != SHOP_END)
+                src++;
+            src++;
+        } else {
+            do {
+                if (len >= SHOP_REGION_SIZE || src >= end)
+                    goto too_big;
+                region[len++] = *src;
+            } while (*(src++) != SHOP_END);
+        }
+    }
+    memcpy(rom->weapon_shops, region, SHOP_REGION_SIZE);
+    return TRUE;
+
+too_big:
+    fprintf(stderr, "Plando error: the weapon shops have too many items in "
+            "total. The game has room for %d items across all 7 shops.\n",
+            SHOP_REGION_SIZE - 19 - 7);
+    return FALSE;
+}
+
+BOOL plando_apply_player(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+    dw_stats *stats;
+    int base[4], gains[29][4], total[4], i, j;
+    uint8_t *values;
+
+    if (p->has_base_stats || p->has_gains) {
+        /* start from the ROM's stats so either part can be left out */
+        for (j=0; j < 4; j++)
+            base[j] = ((uint8_t*)&rom->stats[0])[j];
+        for (i=0; i < 29; i++)
+            for (j=0; j < 4; j++)
+                gains[i][j] = ((uint8_t*)&rom->stats[i+1])[j]
+                            - ((uint8_t*)&rom->stats[i])[j];
+        if (p->has_base_stats)
+            memcpy(base, p->base_stats, sizeof(base));
+        if (p->has_gains)
+            memcpy(gains, p->gains, sizeof(gains));
+
+        memcpy(total, base, sizeof(total));
+        for (i=0; i < 30; i++) {
+            values = (uint8_t*)&rom->stats[i];
+            for (j=0; j < 4; j++) {
+                if (i)
+                    total[j] += gains[i-1][j];
+                if (total[j] < 0 || total[j] > 255) {
+                    fprintf(stderr, "Plando error: %s at level %d would be %d "
+                            "(must be 0-255)\n", stat_names[j], i+1, total[j]);
+                    return FALSE;
+                }
+                values[j] = total[j]; /* str, agi, hp, mp */
+            }
+        }
+    }
+
+    if (p->has_spells) {
+        for (i=0; i < 30; i++) {
+            stats = &rom->stats[i];
+            stats->spells = 0;
+            for (j=HEAL; j <= HURTMORE; j++) {
+                /* spell masks are in big endian format */
+                if (p->spell_level[j] && p->spell_level[j] <= i+1)
+                    stats->spells |= 1 << (j + 8) % 16;
+            }
+            if (stats->spells && !stats->mp && (!i || !rom->stats[i-1].spells))
+                pwarn(NULL, "spells are learned at level %d but max MP is 0",
+                        i + 1);
+        }
+    }
+
+    for (i=0; i < 10; i++) {
+        if (p->spell_cost[i] != PLANDO_UNSET)
+            rom->mp_reqs[i] = p->spell_cost[i];
+    }
+    return TRUE;
+}
+
+void plando_apply_enemies(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+    dw_enemy *e;
+    uint8_t *raw, xp, gold;
+    int i, *f;
+
+    for (i=0; i < PLANDO_ENEMY_COUNT; i++) {
+        e = &rom->enemies[i];
+        raw = (uint8_t*)e;
+        /* The original game uses 1 byte each for xp & gold. The randomizer
+         * always patches the game to use 2 bytes, so convert first. */
+        xp = raw[6];
+        gold = raw[7];
+        e->xp = xp;
+        e->gold = gold;
+
+        f = p->enemy[i];
+        if (f[PE_HP] != PLANDO_UNSET)   e->hp = f[PE_HP];
+        if (f[PE_STR] != PLANDO_UNSET)  e->str = f[PE_STR];
+        if (f[PE_AGI] != PLANDO_UNSET)  e->agi = f[PE_AGI];
+        if (f[PE_XP] != PLANDO_UNSET)   e->xp = f[PE_XP];
+        if (f[PE_GOLD] != PLANDO_UNSET) e->gold = f[PE_GOLD];
+        if (f[PE_SLEEP_RESIST] != PLANDO_UNSET)
+            e->s_ss_resist = (e->s_ss_resist & 0x0f) | (f[PE_SLEEP_RESIST] << 4);
+        if (f[PE_STOPSPELL_RESIST] != PLANDO_UNSET)
+            e->s_ss_resist = (e->s_ss_resist & 0xf0) | f[PE_STOPSPELL_RESIST];
+        if (f[PE_HURT_RESIST] != PLANDO_UNSET)
+            e->hr_dodge = (e->hr_dodge & 0x0f) | (f[PE_HURT_RESIST] << 4);
+        if (f[PE_DODGE] != PLANDO_UNSET)
+            e->hr_dodge = (e->hr_dodge & 0xf0) | f[PE_DODGE];
+        if (f[PE_SPELL1_TYPE] != PLANDO_UNSET)
+            e->pattern = (e->pattern & 0x3f) | (f[PE_SPELL1_TYPE] << 6);
+        if (f[PE_SPELL1_CHANCE] != PLANDO_UNSET)
+            e->pattern = (e->pattern & 0xcf) | (f[PE_SPELL1_CHANCE] << 4);
+        if (f[PE_SPELL2_TYPE] != PLANDO_UNSET)
+            e->pattern = (e->pattern & 0xf3) | (f[PE_SPELL2_TYPE] << 2);
+        if (f[PE_SPELL2_CHANCE] != PLANDO_UNSET)
+            e->pattern = (e->pattern & 0xfc) | f[PE_SPELL2_CHANCE];
+    }
+}
+
+void plando_apply_xp(dw_rom *rom)
+{
+    int i;
+
+    if (!rom->plando->has_xp)
+        return;
+    rom->xp_reqs[0] = 0;
+    for (i=0; i < 29; i++)
+        rom->xp_reqs[i+1] = rom->plando->xp[i];
+}

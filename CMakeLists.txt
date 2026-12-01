@@ -48,7 +48,9 @@ set(SOURCE_FILES
         common/challenge.c
         common/polyfit.c
         common/base32.c
-        common/credit_music.c)
+        common/credit_music.c
+        common/json.c
+        common/plando.c)
 
 if (ALPHA)
     add_definitions(-DDWR_ALPHA)
@@ -68,7 +70,7 @@ if (EMSCRIPTEN)
     target_link_libraries(dwrandomizer m)
     target_link_options(dwrandomizer PRIVATE
         "SHELL:
-        -s EXPORTED_FUNCTIONS='_dwr_randomize,_sprite_name,_version'
+        -s EXPORTED_FUNCTIONS='_dwr_randomize,_dwr_plando,_sprite_name,_version'
         -s EXPORTED_RUNTIME_METHODS='ccall,cwrap'
         -s WASM_BIGINT")
     file(REMOVE_RECURSE                                        ${CMAKE_BINARY_DIR}/release/)
@@ -87,4 +89,6 @@ if (EMSCRIPTEN)
 else()
     add_executable(dwrandomizer cli/main.c ${SOURCE_FILES})
     target_link_libraries(dwrandomizer m)
+    add_executable(dwplando cli/plando_main.c ${SOURCE_FILES})
+    target_link_libraries(dwplando m)
 endif()

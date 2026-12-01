@@ -1,4 +1,5 @@
 
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -386,6 +387,107 @@ static dw_chest *chest_at(dw_rom *rom, uint8_t x, uint8_t y, size_t until) {
     return NULL;
 }
 
+/** Every location a chest may be placed by "Random Chest Locations" */
+static const uint8_t all_chest_spots[][3] = {
+//         {TANTEGEL_THRONE_ROOM,  4,  4}, /* vanilla */
+//         {TANTEGEL_THRONE_ROOM,  5,  4}, /* vanilla */
+//         {TANTEGEL_THRONE_ROOM,  6,  1}, /* vanilla */
+    {TANTEGEL,              1, 13}, /* vanilla */
+    {TANTEGEL,              2, 13},
+    {TANTEGEL,              3, 13}, /* vanilla */
+    {TANTEGEL,              1, 14},
+    {TANTEGEL,              2, 14}, /* vanilla */
+    {TANTEGEL,              3, 14},
+    {TANTEGEL,              1, 15}, /* vanilla */
+    {TANTEGEL,              2, 15},
+    {TANTEGEL,              3, 15}, /* vanilla */
+    {TANTEGEL,             16, 15},
+    {TANTEGEL,             24, 21},
+    {TANTEGEL_BASEMENT,     4,  5}, /* vanilla */
+    {TANTEGEL_BASEMENT,     4,  8},
+    {TANTEGEL_BASEMENT,     5,  8},
+    {BRECCONARY,            3, 21},
+    {BRECCONARY,           10, 23},
+//         {BRECCONARY,           21,  3},
+    {ERDRICKS_CAVE,         9,  0},
+    {ERDRICKS_CAVE_2,       1,  9},
+    {ERDRICKS_CAVE_2,       9,  3}, /* vanilla */
+    {GARINHAM,              4,  5},
+    {GARINHAM,              8,  5}, /* vanilla */
+    {GARINHAM,              8,  6}, /* vanilla */
+    {GARINHAM,              9,  5}, /* vanilla */
+    {GARINHAM,             18, 18},
+    {GARINS_GRAVE_1,       11,  0}, /* vanilla */
+    {GARINS_GRAVE_1,       12,  0}, /* vanilla */
+    {GARINS_GRAVE_1,       13,  0}, /* vanilla */
+    {GARINS_GRAVE_1,        0, 14},
+    {GARINS_GRAVE_1,        7,  5},
+    {GARINS_GRAVE_1,        4, 15},
+    {GARINS_GRAVE_3,        1,  1}, /* vanilla */
+    {GARINS_GRAVE_3,       13,  6}, /* vanilla */
+    {GARINS_GRAVE_3,       13, 10},
+    {GARINS_GRAVE_3,       17, 17},
+    {KOL,                  22,  1},
+    {KOL,                   3, 13},
+    {SWAMP_CAVE,            5,  0},
+    {SWAMP_CAVE,            4, 19},
+    {SWAMP_CAVE,            5, 29},
+    {RIMULDAR,             24, 23}, /* vanilla */
+    {RIMULDAR,             17, 23},
+    {RIMULDAR,              3, 20},
+    {MOUNTAIN_CAVE,        13,  5}, /* vanilla */
+    {MOUNTAIN_CAVE,        13,  9},
+    {MOUNTAIN_CAVE_2,       1,  1},
+    {MOUNTAIN_CAVE_2,      13,  9},
+    {MOUNTAIN_CAVE_2,       0,  3},
+    {MOUNTAIN_CAVE_2,       1,  6}, /* vanilla */
+    {MOUNTAIN_CAVE_2,       2, 11},
+    {MOUNTAIN_CAVE_2,       2,  2}, /* vanilla */
+    {MOUNTAIN_CAVE_2,       3,  2}, /* vanilla */
+    {MOUNTAIN_CAVE_2,      10,  9}, /* vanilla */
+    {HAUKSNESS,             6,  9},
+    {CANTLIN,               2, 27},
+    {CANTLIN,              12,  2},
+    {CHARLOCK_CAVE_1,      19,  9},
+    {CHARLOCK_CAVE_1,       2, 17},
+    {CHARLOCK_CAVE_1,       8,  6},
+    {CHARLOCK_CAVE_1,      11,  6},
+    {CHARLOCK_CAVE_1,      19,  6},
+    {CHARLOCK_CAVE_2,       5,  5}, /* vanilla */
+    {CHARLOCK_CAVE_3,       3,  8},
+    {CHARLOCK_CAVE_4,       6,  4},
+    {CHARLOCK_CAVE_5,       2,  0},
+    {CHARLOCK_CAVE_6,       9,  0},
+    {CHARLOCK_THRONE_ROOM,  5,  2},
+    {CHARLOCK_THRONE_ROOM,  6, 12},
+    {CHARLOCK_THRONE_ROOM,  8, 12},
+    {CHARLOCK_THRONE_ROOM, 11, 11}, /* vanilla */
+    {CHARLOCK_THRONE_ROOM, 11, 12}, /* vanilla */
+    {CHARLOCK_THRONE_ROOM, 11, 13}, /* vanilla */
+    {CHARLOCK_THRONE_ROOM, 12, 11},
+    {CHARLOCK_THRONE_ROOM, 12, 12}, /* vanilla */
+    {CHARLOCK_THRONE_ROOM, 12, 13}, /* vanilla */
+    {CHARLOCK_THRONE_ROOM, 13, 11},
+    {CHARLOCK_THRONE_ROOM, 13, 12},
+    {CHARLOCK_THRONE_ROOM, 13, 13}, /* vanilla */
+    {CHARLOCK_THRONE_ROOM, 22, 26},
+};
+
+static const uint8_t new_doors[][3] = {
+    {BRECCONARY,            8, 23},
+    {GARINHAM,             16, 18},
+    {KOL,                  20,  2},
+    {RIMULDAR,             17, 21},
+    {HAUKSNESS,            10,  8},
+    {CANTLIN,               3, 24},
+    {CANTLIN,              10,  4},
+    {CHARLOCK_THRONE_ROOM,  4,  9},
+    {CHARLOCK_THRONE_ROOM,  7, 22},
+};
+
+#define CHEST_SPOT_COUNT (sizeof(all_chest_spots) / 3)
+#define NEW_DOOR_COUNT (sizeof(new_doors) / 3)
+
 /**
  * Randomizes the placment of chests to a subset of predetermined locations
  *
@@ -395,111 +497,20 @@ static void move_chests(dw_rom *rom)
 {
     size_t i, j;
     int bin, map;
-    uint8_t *chest_spot, *new_door;
+    const uint8_t *chest_spot;
     uint8_t chest_bins[4] = { 3, 0, 0, 0};
-    uint8_t chest_spots[][3] = {
-//         {TANTEGEL_THRONE_ROOM,  4,  4}, /* vanilla */
-//         {TANTEGEL_THRONE_ROOM,  5,  4}, /* vanilla */
-//         {TANTEGEL_THRONE_ROOM,  6,  1}, /* vanilla */
-        {TANTEGEL,              1, 13}, /* vanilla */
-        {TANTEGEL,              2, 13},
-        {TANTEGEL,              3, 13}, /* vanilla */
-        {TANTEGEL,              1, 14},
-        {TANTEGEL,              2, 14}, /* vanilla */
-        {TANTEGEL,              3, 14},
-        {TANTEGEL,              1, 15}, /* vanilla */
-        {TANTEGEL,              2, 15},
-        {TANTEGEL,              3, 15}, /* vanilla */
-        {TANTEGEL,             16, 15},
-        {TANTEGEL,             24, 21},
-        {TANTEGEL_BASEMENT,     4,  5}, /* vanilla */
-        {TANTEGEL_BASEMENT,     4,  8},
-        {TANTEGEL_BASEMENT,     5,  8},
-        {BRECCONARY,            3, 21},
-        {BRECCONARY,           10, 23},
-//         {BRECCONARY,           21,  3},
-        {ERDRICKS_CAVE,         9,  0},
-        {ERDRICKS_CAVE_2,       1,  9},
-        {ERDRICKS_CAVE_2,       9,  3}, /* vanilla */
-        {GARINHAM,              4,  5},
-        {GARINHAM,              8,  5}, /* vanilla */
-        {GARINHAM,              8,  6}, /* vanilla */
-        {GARINHAM,              9,  5}, /* vanilla */
-        {GARINHAM,             18, 18},
-        {GARINS_GRAVE_1,       11,  0}, /* vanilla */
-        {GARINS_GRAVE_1,       12,  0}, /* vanilla */
-        {GARINS_GRAVE_1,       13,  0}, /* vanilla */
-        {GARINS_GRAVE_1,        0, 14},
-        {GARINS_GRAVE_1,        7,  5},
-        {GARINS_GRAVE_1,        4, 15},
-        {GARINS_GRAVE_3,        1,  1}, /* vanilla */
-        {GARINS_GRAVE_3,       13,  6}, /* vanilla */
-        {GARINS_GRAVE_3,       13, 10},
-        {GARINS_GRAVE_3,       17, 17},
-        {KOL,                  22,  1},
-        {KOL,                   3, 13},
-        {SWAMP_CAVE,            5,  0},
-        {SWAMP_CAVE,            4, 19},
-        {SWAMP_CAVE,            5, 29},
-        {RIMULDAR,             24, 23}, /* vanilla */
-        {RIMULDAR,             17, 23},
-        {RIMULDAR,              3, 20},
-        {MOUNTAIN_CAVE,        13,  5}, /* vanilla */
-        {MOUNTAIN_CAVE,        13,  9},
-        {MOUNTAIN_CAVE_2,       1,  1},
-        {MOUNTAIN_CAVE_2,      13,  9},
-        {MOUNTAIN_CAVE_2,       0,  3},
-        {MOUNTAIN_CAVE_2,       1,  6}, /* vanilla */
-        {MOUNTAIN_CAVE_2,       2, 11},
-        {MOUNTAIN_CAVE_2,       2,  2}, /* vanilla */
-        {MOUNTAIN_CAVE_2,       3,  2}, /* vanilla */
-        {MOUNTAIN_CAVE_2,      10,  9}, /* vanilla */
-        {HAUKSNESS,             6,  9},
-        {CANTLIN,               2, 27},
-        {CANTLIN,              12,  2},
-        {CHARLOCK_CAVE_1,      19,  9},
-        {CHARLOCK_CAVE_1,       2, 17},
-        {CHARLOCK_CAVE_1,       8,  6},
-        {CHARLOCK_CAVE_1,      11,  6},
-        {CHARLOCK_CAVE_1,      19,  6},
-        {CHARLOCK_CAVE_2,       5,  5}, /* vanilla */
-        {CHARLOCK_CAVE_3,       3,  8},
-        {CHARLOCK_CAVE_4,       6,  4},
-        {CHARLOCK_CAVE_5,       2,  0},
-        {CHARLOCK_CAVE_6,       9,  0},
-        {CHARLOCK_THRONE_ROOM,  5,  2},
-        {CHARLOCK_THRONE_ROOM,  6, 12},
-        {CHARLOCK_THRONE_ROOM,  8, 12},
-        {CHARLOCK_THRONE_ROOM, 11, 11}, /* vanilla */
-        {CHARLOCK_THRONE_ROOM, 11, 12}, /* vanilla */
-        {CHARLOCK_THRONE_ROOM, 11, 13}, /* vanilla */
-        {CHARLOCK_THRONE_ROOM, 12, 11},
-        {CHARLOCK_THRONE_ROOM, 12, 12}, /* vanilla */
-        {CHARLOCK_THRONE_ROOM, 12, 13}, /* vanilla */
-        {CHARLOCK_THRONE_ROOM, 13, 11},
-        {CHARLOCK_THRONE_ROOM, 13, 12},
-        {CHARLOCK_THRONE_ROOM, 13, 13}, /* vanilla */
-        {CHARLOCK_THRONE_ROOM, 22, 26},
-    };
-
-    uint8_t new_doors[][3] = {
-        {BRECCONARY,            8, 23},
-        {GARINHAM,             16, 18},
-        {KOL,                  20,  2},
-        {RIMULDAR,             17, 21},
-        {HAUKSNESS,            10,  8},
-        {CANTLIN,               3, 24},
-        {CANTLIN,              10,  4},
-        {CHARLOCK_THRONE_ROOM,  4,  9},
-        {CHARLOCK_THRONE_ROOM,  7, 22},
-    };
-
+    uint8_t (*chest_spots)[3];
+    const uint8_t *new_door;
     if (!RANDOM_CHEST_LOCATIONS(rom)) {
         return;
     }
 
+    /* make a copy of the spot list since it gets shuffled */
+    chest_spots = malloc(sizeof(all_chest_spots));
+    memcpy(chest_spots, all_chest_spots, sizeof(all_chest_spots));
+
     printf("Removing all chests...\n");
-    for (i=0; i < sizeof(chest_spots) / 3; i++) {
+    for (i=0; i < CHEST_SPOT_COUNT; i++) {
         chest_spot = chest_spots[i];
         if (is_dungeon_tileset(chest_spot[0])) {
             set_dungeon_tile(rom, chest_spot[0], chest_spot[1], chest_spot[2],
@@ -510,7 +521,7 @@ static void move_chests(dw_rom *rom)
         }
     }
     printf("Adding doors...\n");
-    for (i=0; i < sizeof(new_doors) / 3; i++) {
+    for (i=0; i < NEW_DOOR_COUNT; i++) {
         new_door = new_doors[i];
         if (is_dungeon_tileset(new_door[0])) {
             set_dungeon_tile(rom, new_door[0], new_door[1], new_door[2],
@@ -522,7 +533,7 @@ static void move_chests(dw_rom *rom)
     }
     printf("Adding back chests...\n");
 chest_placement_retry:
-    mt_shuffle(chest_spots, sizeof(chest_spots) / 3, 3);
+    mt_shuffle(chest_spots, CHEST_SPOT_COUNT, 3);
     for (i=0, j=0; i < CHEST_COUNT; i++, j++) {
         map = rom->chests[i].map;
          /* don't mess with these */
@@ -535,7 +546,7 @@ chest_placement_retry:
         while (bin >= 0 && chest_bins[bin] > 8) {
             bin = chest_bin(chest_spots[++j][0]);
         }
-        if (j >= sizeof(chest_spots) / 3) {
+        if (j >= CHEST_SPOT_COUNT) {
             /* this should never happen, but just in case */
             printf("Something went wrong, retrying chest placement...\n");
             chest_bins[0] = 3;
@@ -556,6 +567,7 @@ chest_placement_retry:
                     rom->chests[i].y, TOWN_TILE_CHEST);
         }
     }
+    free(chest_spots);
 }
 
 /**
@@ -653,3 +665,131 @@ void do_chest_flags(dw_rom *rom) {
     shuffle_chests(rom);
 }
 
+/** Chest locations that are not part of "Random Chest Locations" but which
+ * hold a chest in the original game. */
+static const uint8_t fixed_chest_spots[][3] = {
+    {TANTEGEL_THRONE_ROOM,  4,  4},
+    {TANTEGEL_THRONE_ROOM,  5,  4},
+    {TANTEGEL_THRONE_ROOM,  6,  1},
+    {NORTHERN_SHRINE,       3,  4},
+};
+
+/**
+ * Determines whether a chest may be placed at a location by a plando file.
+ * These are all the locations that the randomizer may use for chests, both
+ * with and without "Random Chest Locations".
+ *
+ * @param map The map index
+ * @param x The x coordinate
+ * @param y The y coordinate
+ * @return A boolean indicating whether the spot is a valid chest location.
+ */
+BOOL plando_chest_spot_valid(uint8_t map, uint8_t x, uint8_t y)
+{
+    size_t i;
+
+    for (i=0; i < CHEST_SPOT_COUNT; i++) {
+        if (all_chest_spots[i][0] == map && all_chest_spots[i][1] == x
+                && all_chest_spots[i][2] == y)
+            return TRUE;
+    }
+    for (i=0; i < sizeof(fixed_chest_spots) / 3; i++) {
+        if (fixed_chest_spots[i][0] == map && fixed_chest_spots[i][1] == x
+                && fixed_chest_spots[i][2] == y)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/**
+ * Sets a chest (or plain floor) tile on a town or dungeon map, using the
+ * right tile set for the map.
+ */
+static void set_chest_tile(dw_rom *rom, uint8_t map, uint8_t x, uint8_t y,
+        BOOL chest)
+{
+    if (is_dungeon_tileset(map)) {
+        set_dungeon_tile(rom, map, x, y,
+                chest ? DUNGEON_TILE_CHEST : DUNGEON_TILE_BRICK);
+    } else {
+        set_dungeon_tile(rom, map, x, y,
+                chest ? TOWN_TILE_CHEST : TOWN_TILE_BRICK);
+    }
+}
+
+/**
+ * Places chests and search items exactly as specified by a plando file.
+ * This must be called while rom->chests still holds the original chest
+ * locations.
+ *
+ * @param rom The rom struct
+ * @param chests The chests to place (map, x, y, item)
+ * @param count The number of chests (max 31). Unused chest table entries are
+ *      disabled.
+ * @param search_items The items for the 3 search spots (overworld, Kol,
+ *      Hauksness). 0 for nothing.
+ */
+void plando_place_chests(dw_rom *rom, const dw_chest *chests, size_t count,
+        uint8_t *search_items)
+{
+    size_t i, j;
+    BOOL vanilla, new_spots = FALSE;
+
+    rewrite_search_take_code(rom, search_items);
+
+    /* Remove every chest from the original game. */
+    for (i=0; i < CHEST_COUNT; i++) {
+        set_chest_tile(rom, rom->chests[i].map, rom->chests[i].x,
+                rom->chests[i].y, FALSE);
+    }
+
+    /* Are any chests at a location that didn't have one originally? */
+    for (i=0; i < count; i++) {
+        vanilla = FALSE;
+        for (j=0; j < CHEST_COUNT; j++) {
+            if (rom->chests[j].map == chests[i].map
+                    && rom->chests[j].x == chests[i].x
+                    && rom->chests[j].y == chests[i].y) {
+                vanilla = TRUE;
+                break;
+            }
+        }
+        if (!vanilla)
+            new_spots = TRUE;
+    }
+
+    if (new_spots) {
+        /* Do the same as "Random Chest Locations": clear every possible chest
+         * location (a few have a chest graphic with no chest in the original
+         * game) and add doors so that the extra chest locations are
+         * reachable. */
+        for (i=0; i < CHEST_SPOT_COUNT; i++) {
+            set_chest_tile(rom, all_chest_spots[i][0], all_chest_spots[i][1],
+                    all_chest_spots[i][2], FALSE);
+        }
+        printf("Adding doors for new chest locations...\n");
+        for (i=0; i < NEW_DOOR_COUNT; i++) {
+            if (is_dungeon_tileset(new_doors[i][0])) {
+                set_dungeon_tile(rom, new_doors[i][0], new_doors[i][1],
+                        new_doors[i][2], DUNGEON_TILE_DOOR);
+            } else {
+                set_dungeon_tile(rom, new_doors[i][0], new_doors[i][1],
+                        new_doors[i][2], TOWN_TILE_DOOR);
+            }
+        }
+    }
+
+    printf("Placing plando chests...\n");
+    for (i=0; i < CHEST_COUNT; i++) {
+        if (i < count) {
+            rom->chests[i] = chests[i];
+            set_chest_tile(rom, chests[i].map, chests[i].x, chests[i].y, TRUE);
+        } else {
+            /* An unused entry. Map 0 is never visited so it can't be found. */
+            rom->chests[i].map = NO_MAP;
+            rom->chests[i].x = 0;
+            rom->chests[i].y = 0;
+            rom->chests[i].item = 0;
+        }
+    }
+}

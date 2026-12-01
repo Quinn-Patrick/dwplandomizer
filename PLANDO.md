@@ -1,0 +1,438 @@
+# DWRandomizer Plando
+
+A "plando" (planned randomizer) creates a Dragon Warrior ROM whose contents are
+dictated by a file instead of being randomized. The file is JSON and describes
+the world map, treasure, enemies, the hero's growth, shops and monster zones.
+
+All of the randomizer's non-random options (fast text, permanent torch, return
+escapes, ...) still work and are chosen with the usual flags.
+
+## Quick start
+
+```sh
+# build (see "Building" below)
+cmake -S . -B build && cmake --build build
+
+# make a plando file for the original game to use as a starting point
+python3 tools/plando_export.py "Dragon Warrior (USA).nes" my_plando.json
+
+# ... edit my_plando.json ...
+
+# create the ROM
+build/dwplando "Dragon Warrior (USA).nes" my_plando.json output_dir/
+build/dwplando -f IVIAAVCEKACAAAAAAAAAAEAUAAQBAAAAABYCAAAA -s Erdrick \
+    "Dragon Warrior (USA).nes" my_plando.json output_dir/
+```
+
+`plando/original_game.json` is the original game exported as a plando file.
+
+`tools/plando_export.py` also works on ROMs made by the randomizer (or by
+`dwplando`), so any randomizer seed can be turned into a plando file and then
+tweaked.
+
+### Command line
+
+```
+dwplando [-f flags] [-s sprite] <rom_file> <plando_file> <output_dir>
+```
+
+* `-f flags` - flags for the non-random options, in the randomizer's format.
+  Overrides `"flags"` in the plando file. If neither is given, the
+  randomizer's default flags are used.
+* `-s sprite` - the hero sprite (default `Erdrick`).
+
+The output is `<output_dir>/DWPlando.<name>.<flags>.nes`. Errors in the plando
+file are all listed (with line numbers) and no ROM is written.
+
+### Building
+
+The plando code is part of the normal build. `cmake` builds both
+`dwrandomizer` and `dwplando`. For the web version (emscripten) the function
+`dwr_plando()` is exported next to `dwr_randomize()`:
+
+```c
+uint64_t dwr_plando(const char *input_file, const char *plando_text,
+        const char *flags, const char *sprite_name, const char *output_dir);
+```
+
+`plando_text` is the contents of the plando file (not a file name). It returns
+the ROM checksum, or 0 on error (errors are printed to stderr).
+
+### Tests
+
+```sh
+python3 tools/plando_test.py build/dwplando "Dragon Warrior (USA).nes" [more roms...]
+```
+
+Each ROM is exported to a plando file, rebuilt with `dwplando` and exported
+again; the two exports must be identical. Passing randomizer seeds as extra ROMs
+tests a wide range of data. It also checks that a set of invalid files are
+rejected.
+
+## File format
+
+```json
+{
+  "format": "dwr-plando",
+  "version": 1,
+  "name": "My Plando",
+  "flags": "IVIAAVCEKACAAAAAAAAAAEAUAAQBAAAAABYCAAAA",
+  "seed": 12345,
+  "world": { ... },
+  "treasures": { ... },
+  "player": { ... },
+  "shops": { ... },
+  "enemies": { ... },
+  "fixed_encounters": { ... },
+  "encounters": { ... }
+}
+```
+
+| Key | Description |
+|-----|-------------|
+| `format`, `version` | Optional. `"dwr-plando"` and `1`. Files with a newer version are rejected. |
+| `name` | Shown on the title screen (first 24 characters) and used in the output file name. |
+| `flags` | Optional. Flags for non-random options (see [Flags](#flags)). |
+| `seed` | Optional. Only used for cosmetic choices such as a `Random` sprite and credits music. Defaults to a checksum of the file. |
+
+**Every section is optional.** Anything left out stays as it is in the original
+game. Inside `enemies`, `shops`, `player` and `encounters` you can also give
+only the parts you want to change. Note that the randomizer normally uses the
+SFC/GBC remake values for enemy HP, XP, gold and spell MP costs; a plando uses
+the original game's values for anything it doesn't specify.
+
+Unknown keys are reported as errors so typos aren't silently ignored. Keys
+starting with `_` are ignored and can be used for comments, and `//` comments
+are accepted.
+
+Coordinates are `{"x": .., "y": ..}`, with `(0, 0)` at the top left.
+
+### `world`
+
+```json
+"world": {
+  "tiles": [ "WWGGGGGGWW...", ... 120 rows of 120 characters ... ],
+  "locations": {
+    "tantegel":   {"x": 43, "y": 43, "border": "grass"},
+    "brecconary": {"x": 48, "y": 41},
+    "garinham": ..., "kol": ..., "rimuldar": ..., "hauksness": ..., "cantlin": ...,
+    "charlock":   {"x": 48, "y": 48},
+    "northern_shrine": {"x": 81, "y": 1},
+    "southern_shrine": ..., "swamp_cave_north": ..., "swamp_cave_south": ...,
+    "mountain_cave": ..., "erdricks_cave": ...,
+    "tantegel_basement": "inside_tantegel",
+    "garins_grave": "inside_garinham"
+  },
+  "charlock_structure": false,
+  "rainbow_drop":   {"x": 65, "y": 49},
+  "rainbow_bridge": {"x": 64, "y": 49},
+  "return_point":   {"x": 42, "y": 43},
+  "search_spot":    {"x": 83, "y": 113}
+}
+```
+
+**`tiles`** is the 120x120 overworld, one string per row (top to bottom), one
+character per tile (left to right):
+
+| Char | Tile | Walkable |
+|------|------|----------|
+| `G` | grass | yes |
+| `D` | desert | yes |
+| `H` | hills | yes |
+| `M` | mountain | no |
+| `W` | water | no |
+| `B` | block (wall, as around Charlock) | no |
+| `F` | forest | yes |
+| `S` | swamp (damages the hero) | yes |
+| `=` | bridge | yes |
+| `T` | town | |
+| `C` | cave | |
+| `K` | castle | |
+| `X` | stairs (the original Northern Shrine) | |
+
+`T`, `C`, `K` and `X` may only appear where a location is. A location placed on
+a terrain tile gets the default tile for its type (castle for Tantegel and
+Charlock, town for towns, cave for the rest); placing it on a `T`/`C`/`K`/`X`
+tile keeps that tile.
+
+**Map size limit.** The game stores the overworld compressed (runs of the same
+tile in a row) in 2294 bytes. The original map uses all of them, so an edited
+original map can't get more detailed than it already is (random maps from the
+randomizer are usually well under the limit). If the map doesn't fit, `dwplando` reports how
+large it was. Long horizontal runs of one tile are cheap; frequent changes
+along a row are expensive. A tile editor can check this by running the same
+encoder (`map_encode()` in `common/map.c`).
+
+**`locations`** - all 16 are required when `world` is given.
+
+* Towns, Tantegel and Charlock are on the overworld.
+* The 8 caves and shrines (`northern_shrine`, `southern_shrine`,
+  `swamp_cave_north`, `swamp_cave_south`, `mountain_cave`, `erdricks_cave`,
+  `tantegel_basement`, `garins_grave`) can be on the overworld or on one of the
+  two staircases inside towns: `"inside_tantegel"` (the courtyard stairs) or
+  `"inside_garinham"`. Exactly one must be inside each, as the randomizer does.
+* Two locations can't share a tile.
+* Towns (including Tantegel) may give a `border`: the tile shown past the edge
+  of the town map. One of `grass`, `desert`, `hills`, `brick`, `swamp`,
+  `forest`, `water`, `block`, `mountain`. If not given it follows the
+  overworld tile under the town (or the tile to its left if the town tile was
+  drawn into `tiles`).
+
+**`charlock_structure`** - if `true`, the 7x7 Charlock island used by random
+maps (a ring of block, water, then swamp, open on the east side) is drawn
+around Charlock, which must then be at least 3 tiles from the map edge and not
+have other locations inside the square.
+
+**`rainbow_drop`** is where the hero must stand to use the Rainbow Drop, and
+**`rainbow_bridge`** is the tile that becomes a bridge. They default to 3 and 2
+tiles east of Charlock, which matches `charlock_structure`. With the Open
+Charlock flag the bridge tile is already a bridge.
+
+**`return_point`** is where Return and Wings take the hero. By default it is
+the first walkable tile south, north, west, then east of Tantegel.
+
+**`search_spot`** is the overworld location of the first search item (see
+treasures). It defaults to `(83, 113)` as in the original game.
+
+### `treasures`
+
+```json
+"treasures": {
+  "chests": [
+    {"map": "tantegel_throne_room", "x": 6, "y": 1, "item": "magic_key"},
+    {"map": "kol", "x": 22, "y": 1, "item": "silver_harp"},
+    ...
+  ],
+  "search": {"overworld": "erdricks_token", "kol": "fairy_flute",
+             "hauksness": "erdricks_armor"}
+}
+```
+
+Each chest places one item at one location. There can be up to 31 chests (the
+size of the game's chest table); fewer is fine. Items can be repeated or left
+out entirely - balance is up to you.
+
+Items: `erdricks_armor`, `herb`, `magic_key`, `torch`, `fairy_water`, `wings`,
+`dragons_scale`, `fairy_flute`, `fighters_ring`, `erdricks_token`,
+`gwaelins_love`, `cursed_belt`, `silver_harp`, `death_necklace`,
+`stones_of_sunlight`, `staff_of_rain`, `erdricks_sword`, `gold`.
+
+The three **search** spots are found with the SEARCH command: the overworld
+spot (`world.search_spot`), Kol `(9, 6)` and Hauksness `(18, 12)`. Each takes an
+item or `"none"`.
+
+**Chest locations.** Chests can be anywhere the original game has a chest or
+anywhere "Random Chest Locations" can put one. If any chest is somewhere the
+original game doesn't have one, the extra doors that "Random Chest Locations"
+adds are added too. The game remembers opened chests by their x/y coordinates
+only, so two chests can't have the same coordinates even on different maps.
+
+Locations marked * have a chest in the original game.
+
+| Map | Locations (x, y) |
+|-----|------------------|
+| `tantegel` | (1, 13)\*, (2, 13), (3, 13), (1, 14), (2, 14)\*, (3, 14), (1, 15)\*, (2, 15), (3, 15)\*, (16, 15), (24, 21) |
+| `tantegel_throne_room` | (4, 4)\*, (5, 4)\*, (6, 1)\* |
+| `tantegel_basement` | (4, 5)\*, (4, 8), (5, 8) |
+| `brecconary` | (3, 21), (10, 23) |
+| `garinham` | (4, 5), (8, 5)\*, (8, 6)\*, (9, 5)\*, (18, 18) |
+| `kol` | (22, 1), (3, 13) |
+| `rimuldar` | (24, 23)\*, (17, 23), (3, 20) |
+| `hauksness` | (6, 9) |
+| `cantlin` | (2, 27), (12, 2) |
+| `northern_shrine` | (3, 4)\* |
+| `erdricks_cave_1` | (9, 0) |
+| `erdricks_cave_2` | (1, 9), (9, 3)\* |
+| `garins_grave_1` | (11, 0)\*, (12, 0)\*, (13, 0)\*, (0, 14), (7, 5), (4, 15) |
+| `garins_grave_3` | (1, 1)\*, (13, 6)\*, (13, 10), (17, 17) |
+| `swamp_cave` | (5, 0), (4, 19), (5, 29) |
+| `mountain_cave_1` | (13, 5)\*, (13, 9) |
+| `mountain_cave_2` | (1, 1), (13, 9), (0, 3), (1, 6)\*, (2, 11), (2, 2)\*, (3, 2)\*, (10, 9)\* |
+| `charlock_cave_1` | (19, 9), (2, 17), (8, 6), (11, 6), (19, 6) |
+| `charlock_cave_2` | (5, 5)\* |
+| `charlock_cave_3` | (3, 8) |
+| `charlock_cave_4` | (6, 4) |
+| `charlock_cave_5` | (2, 0) |
+| `charlock_cave_6` | (9, 0) |
+| `charlock_throne_room` | (5, 2), (6, 12), (8, 12), (11, 11)\*, (11, 12)\*, (11, 13)\*, (12, 11), (12, 12)\*, (12, 13)\*, (13, 11), (13, 12), (13, 13)\*, (22, 26) |
+
+The amount of gold in gold chests is set by the "Chest Gold Amount" flag.
+
+### `player`
+
+```json
+"player": {
+  "base_stats": {"str": 4, "agi": 4, "hp": 15, "mp": 0},
+  "stat_gains": [
+    {"str": 1, "agi": 0, "hp": 7, "mp": 0},
+    ... 29 entries, for levels 2 to 30 ...
+  ],
+  "xp": [7, 23, 47, 110, ... 29 entries: total XP needed for levels 2 to 30],
+  "spells": {"heal": 3, "hurt": 4, "sleep": 7, "radiant": 9, "stopspell": 10,
+             "outside": 12, "return": 13, "repel": 15, "healmore": 17,
+             "hurtmore": 19},
+  "spell_costs": {"heal": 4, "hurt": 2, ...}
+}
+```
+
+* `base_stats` are the level 1 stats. `stat_gains` are how much each stat goes
+  up at each level, so stats can never go down. Every stat must stay at or
+  below 255.
+* `xp` values are 0-65535.
+* `spells` gives the level (1-30) each spell is learned at; `0`, `null` or
+  leaving a spell out means it is never learned. Make sure the hero has some MP
+  by the time a spell is learned (a warning is printed otherwise).
+* `spell_costs` (MP, 0-255) is optional; any spell left out keeps its cost.
+
+Stat build options (the "Build" flags) still apply on top of these stats in
+game.
+
+### `shops`
+
+```json
+"shops": {
+  "weapon_shops": {
+    "kol": ["copper_sword", "hand_axe", "half_plate", "full_plate", "small_shield"],
+    "brecconary": [...], "garinham": [...], "cantlin_1": [...],
+    "cantlin_2": [...], "cantlin_3": [...], "rimuldar": [...]
+  },
+  "prices": {"bamboo_pole": 10, "club": 60, ...}
+}
+```
+
+Equipment: `bamboo_pole`, `club`, `copper_sword`, `hand_axe`, `broad_sword`,
+`flame_sword`, `clothes`, `leather_armor`, `chain_mail`, `half_plate`,
+`full_plate`, `magic_armor`, `small_shield`, `large_shield`, `silver_shield`.
+(`erdricks_sword` and `erdricks_armor` can have a price but can't be sold.)
+
+* Each shop has 1 to 7 different items, shown in the order given.
+* The game has room for **36 items in total** across the 7 weapon shops (the
+  original game uses all 36).
+* Prices are 0-65535. Selling gives back half.
+* Cantlin has three weapon shops; they're named in the order the game stores
+  them.
+
+### `enemies`
+
+```json
+"enemies": {
+  "slime": {"hp": 3, "str": 5, "agi": 3, "xp": 1, "gold": 2,
+            "sleep_resist": 0, "stopspell_resist": 15,
+            "hurt_resist": 0, "dodge": 1,
+            "spell1": {"type": "sleep", "chance": 0},
+            "spell2": {"type": "hurt", "chance": 0}},
+  ...
+}
+```
+
+Enemies: `slime`, `red_slime`, `drakee`, `ghost`, `magician`, `magidrakee`,
+`scorpion`, `druin`, `poltergeist`, `droll`, `drakeema`, `skeleton`, `warlock`,
+`metal_scorpion`, `wolf`, `wraith`, `metal_slime`, `specter`, `wolflord`,
+`druinlord`, `drollmagi`, `wyvern`, `rogue_scorpion`, `wraith_knight`, `golem`,
+`goldman`, `knight`, `magiwyvern`, `demon_knight`, `werewolf`, `green_dragon`,
+`starwyvern`, `wizard`, `axe_knight`, `blue_dragon`, `stoneman`,
+`armored_knight`, `red_dragon`, `dragonlord_1`, `dragonlord_2`.
+
+| Field | Range | Notes |
+|-------|-------|-------|
+| `hp`, `str`, `agi` | 0-255 | |
+| `xp`, `gold` | 0-65535 | |
+| `sleep_resist`, `stopspell_resist`, `hurt_resist`, `dodge` | 0-15 | out of 16 |
+| `spell1` | | `type`: `sleep`, `stopspell`, `heal`, `healmore` |
+| `spell2` | | `type`: `hurt`, `hurtmore`, `fire_breath`, `strong_fire_breath` |
+
+Spell `chance` is 0, 25, 50 or 75 (percent). Each enemy may give any subset of
+the fields.
+
+### `fixed_encounters`
+
+The three enemies that guard a specific tile:
+
+```json
+"fixed_encounters": {"hauksness": "axe_knight", "swamp_cave": "green_dragon",
+                     "charlock_throne_room": "golem"}
+```
+
+### `encounters`
+
+The game has **20 monster zones**, each a list of 5 enemies (repeat an enemy
+to make it more common). Every overworld area and dungeon floor points at one
+of these zones, so several places can share a zone.
+
+```json
+"encounters": {
+  "zones": [
+    ["slime", "red_slime", "slime", "red_slime", "slime"],
+    ... 20 zones, numbered 0-19 (null leaves a zone unchanged) ...
+  ],
+  "overworld": [
+    [3, 3, 2, 2, 3, 5, 4, 5],
+    ... 8 rows of 8 ...
+  ],
+  "dungeons": {
+    "charlock": 16, "hauksness": 13, "charlock_throne_room": 18,
+    "charlock_cave_1": 16, "charlock_cave_2": 17, ..., "charlock_cave_6": 18,
+    "swamp_cave": 19, "mountain_cave_1": 19, "mountain_cave_2": 14,
+    "garins_grave_1": 14, "garins_grave_2": 7, "garins_grave_3": 15,
+    "garins_grave_4": 15
+  }
+}
+```
+
+* `zones` - enemies may be `slime` through `red_dragon` (not the Dragonlord).
+* `overworld` - the overworld is split into an 8x8 grid of 15x15 tile areas;
+  row 0 is the top of the map. Because of how the game stores this, **the
+  overworld can only use zones 0-15**.
+* `dungeons` - which zone each dungeon floor uses (0-19). In the original game
+  Swamp Cave and the first floor of Mountain Cave share zone 19, and Garin's
+  Grave 1 and Mountain Cave 2 share zone 14; here each floor can point at any
+  zone, but floors pointing at the same zone share its enemies.
+* Towns, the shrines, Tantegel's basement and Erdrick's Cave have no random
+  encounters. Hauksness, Charlock (castle), and the Charlock throne room do.
+* The Silver Harp summons a random enemy from the first 8 entries of zones 1
+  and 2 (zone 1's five enemies and zone 2's first three).
+
+## Flags
+
+Flags use the randomizer's format and flag string. In a plando:
+
+**Always off** (they randomize, or would replace data the plando file
+dictates): Shuffle Chests, Random Chest Locations, Random Growth, Random Map,
+Random Spells, Random Weapon Shops, Random Prices, Random XP Requirements, Heal/
+Hurt Before More, Stair Shuffle, Random Attack Patterns, Random Zones, Random
+Enemy Stats, Random Enemy Drops, Consistent Stats, No Hurtmore, Big Swamp,
+Rotate Dungeons, No Armor in Charlock, map size, Fast XP, Very Fast XP, Summer
+Sale, Treasure Guards, Random Music, Only Healmore, Shuffle Inn Prices, Shuffle
+Key Prices, Shuffle Vendors, Random Flute Music, Disguised Dragonlord, Level 1
+Radiant, Max Keys, Random Princess Location, Level 1 Repel, Normalized XP/Gold,
+Max Herbs, Random Spell Costs, Random Town Entrances.
+
+**"Maybe" and "one of the above" settings** count as random and are treated as
+off. Settings whose value is itself random (random crit chance, random bonk
+damage, random chest gold amount, ...) are turned off or set to the original
+game's behavior.
+
+**Everything else works as usual**, e.g. fast text, speed hacks, menu wrap,
+permanent torch/repel, repel in dungeons, Open Charlock, Short Charlock, No
+Keys, Return Escapes, Warp Whistle, build options, hints, sprites, and so on.
+A few of these affect plando data the same way they do in the randomizer:
+
+* **Open Charlock** removes the quest items (Silver Harp, Staff of Rain, Stones
+  of Sunlight, Erdrick's Token) from chests and search spots and makes the
+  `rainbow_bridge` tile a bridge.
+* **Scaled Metal Slime XP** caps the metal slime's XP at 255.
+* **Cursed Princess** and **Three's Company** need cursed belts / Gwaelin's
+  Love to be placed by the plando file.
+
+## Notes for development
+
+* The parser and all plando steps are in `common/plando.c`. Plando chest
+  placement is in `common/chests.c` (`plando_place_chests()`), sharing the
+  "Random Chest Locations" spot list.
+* `apply_stuff_to_rom()` in `common/dwr.c` runs the same pipeline for both
+  modes; each randomization step has a plando counterpart in an
+  `if (plando) ... else ...` branch. Bringing a random flag back into plando
+  mode means letting its randomization step run (after or instead of the
+  plando step) and removing it from `plando_sanitize_flags()`.
+* `tools/plando_export.py` is the reference for reading every value back out of
+  a ROM, and doubles as documentation of where each value lives.

@@ -146,6 +146,19 @@ extern "C" {
  */
 uint64_t dwr_randomize(const char* input_file, uint64_t seed, char *flags,
         const char *sprite_name, const char* output_dir);
+/**
+ * Creates a Dragon Warrior rom from a plando file rather than randomizing.
+ *
+ * @param input_file The name of the original rom file
+ * @param plando_text The contents of the plando (JSON) file
+ * @param flags Flags for the non-random options, or NULL/"" to use the flags
+ *      from the plando file. Flags involving randomization are turned off.
+ * @param sprite_name The player sprite to use
+ * @param output_dir The directory to write the new file to
+ * @return A checksum for the new rom, or 0 on error
+ */
+uint64_t dwr_plando(const char *input_file, const char *plando_text,
+        const char *flags, const char *sprite_name, const char *output_dir);
 uint16_t set_text(dw_rom *rom, const size_t address, char *text);
 uint16_t find_free_space(uint8_t *content, uint16_t start, uint8_t n);
 void check_free_space(uint8_t *content, uint16_t start);

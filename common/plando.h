@@ -1,0 +1,167 @@
+#ifndef _PLANDO_H_
+#define _PLANDO_H_
+
+/*
+ * Plando support: instead of randomizing, read a "plando" JSON file that
+ * dictates the contents of the output ROM. See PLANDO.md for the format.
+ */
+
+#include <stdint.h>
+#include <stddef.h>
+
+#include "dwr_types.h"
+
+#define PLANDO_FORMAT_NAME     "dwr-plando"
+#define PLANDO_FORMAT_VERSION  1
+
+#define PLANDO_MAX_CHESTS      31
+#define PLANDO_ENEMY_COUNT     40
+#define PLANDO_ZONE_COUNT      20
+#define PLANDO_OW_ZONE_MAX     15  /* overworld zone nybbles only hold 0-15 */
+#define PLANDO_SHOP_COUNT      7
+#define PLANDO_SHOP_MAX_ITEMS  7
+#define PLANDO_EQUIPMENT_COUNT 17
+#define PLANDO_DUNGEON_ZONES   16
+#define PLANDO_UNSET           (-1)
+
+/** Overworld landmarks that the plando file places */
+typedef enum {
+    PLANDO_LOC_TANTEGEL,
+    PLANDO_LOC_BRECCONARY,
+    PLANDO_LOC_GARINHAM,
+    PLANDO_LOC_KOL,
+    PLANDO_LOC_RIMULDAR,
+    PLANDO_LOC_HAUKSNESS,
+    PLANDO_LOC_CANTLIN,
+    PLANDO_LOC_CHARLOCK,
+    /* "cave" type entrances. These may also be put on the staircases inside
+     * Tantegel & Garinham */
+    PLANDO_LOC_NORTHERN_SHRINE,
+    PLANDO_LOC_SOUTHERN_SHRINE,
+    PLANDO_LOC_SWAMP_CAVE_NORTH,
+    PLANDO_LOC_SWAMP_CAVE_SOUTH,
+    PLANDO_LOC_MOUNTAIN_CAVE,
+    PLANDO_LOC_ERDRICKS_CAVE,
+    PLANDO_LOC_TANTEGEL_BASEMENT,
+    PLANDO_LOC_GARINS_GRAVE,
+    PLANDO_LOC_COUNT
+} plando_location;
+
+#define PLANDO_FIRST_CAVE PLANDO_LOC_NORTHERN_SHRINE
+
+typedef enum {
+    PLANDO_PLACE_OVERWORLD,
+    PLANDO_PLACE_IN_TANTEGEL,
+    PLANDO_PLACE_IN_GARINHAM
+} plando_placement;
+
+/** Enemy fields which may be set individually */
+typedef enum {
+    PE_HP,
+    PE_STR,
+    PE_AGI,
+    PE_XP,
+    PE_GOLD,
+    PE_SLEEP_RESIST,
+    PE_STOPSPELL_RESIST,
+    PE_HURT_RESIST,
+    PE_DODGE,
+    PE_SPELL1_TYPE,
+    PE_SPELL1_CHANCE,
+    PE_SPELL2_TYPE,
+    PE_SPELL2_CHANCE,
+    PE_FIELD_COUNT
+} plando_enemy_field;
+
+typedef struct {
+    uint8_t x;
+    uint8_t y;
+} plando_point;
+
+typedef struct dw_plando {
+    char name[65];
+    char flags[41];
+    BOOL has_flags;
+    uint64_t seed;
+    BOOL has_seed;
+
+    /* world map */
+    BOOL has_world;
+    uint8_t tiles[120][120];               /* [x][y], overworld tile index */
+    plando_point loc[PLANDO_LOC_COUNT];
+    plando_placement placement[PLANDO_LOC_COUNT];
+    int border[PLANDO_LOC_COUNT];           /* town border tile, or PLANDO_UNSET */
+    BOOL stamp_charlock;
+    BOOL has_rainbow_drop, has_rainbow_bridge, has_return_point;
+    plando_point rainbow_drop, rainbow_bridge, return_point;
+    plando_point search_spot;               /* overworld "search" location */
+
+    /* treasure */
+    BOOL has_treasures;
+    dw_chest chests[PLANDO_MAX_CHESTS];
+    size_t chest_count;
+    uint8_t search_items[3];                /* overworld, kol, hauksness */
+
+    /* enemies: PLANDO_UNSET means "leave as is" */
+    int enemy[PLANDO_ENEMY_COUNT][PE_FIELD_COUNT];
+    int spikes[3];                          /* hauksness, swamp, charlock */
+
+    /* player */
+    BOOL has_base_stats, has_gains, has_xp, has_spells;
+    int base_stats[4];                      /* str, agi, hp, mp */
+    int gains[29][4];                       /* levels 2-30 */
+    int xp[29];                             /* levels 2-30 */
+    int spell_level[10];                    /* 0 = never learned */
+    int spell_cost[10];                     /* PLANDO_UNSET = leave as is */
+
+    /* shops */
+    BOOL has_shop[PLANDO_SHOP_COUNT];
+    uint8_t shop_items[PLANDO_SHOP_COUNT][PLANDO_SHOP_MAX_ITEMS];
+    size_t shop_len[PLANDO_SHOP_COUNT];
+    int price[PLANDO_EQUIPMENT_COUNT];      /* PLANDO_UNSET = leave as is */
+
+    /* encounters */
+    BOOL has_zone[PLANDO_ZONE_COUNT];
+    uint8_t zones[PLANDO_ZONE_COUNT][5];
+    BOOL has_ow_zones;
+    uint8_t ow_zones[8][8];                 /* [row][column] */
+    int dungeon_zone[PLANDO_DUNGEON_ZONES]; /* PLANDO_UNSET = leave as is */
+} dw_plando;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * Parses and validates a plando file.
+ *
+ * @param text The JSON text of the plando file.
+ * @return A newly allocated plando struct, or NULL if there were errors.
+ *      Errors are printed to stderr.
+ */
+dw_plando *plando_parse(const char *text);
+
+/** Frees a plando struct */
+void plando_free(dw_plando *plando);
+
+/**
+ * Turns off all flags that involve randomization or that would overwrite
+ * plando-dictated data, and resolves "maybe" flags to off.
+ */
+void plando_sanitize_flags(dw_rom *rom);
+
+/* Individual steps, called from apply_stuff_to_rom() in dwr.c */
+BOOL plando_apply_treasures(dw_rom *rom);
+BOOL plando_apply_world(dw_rom *rom);
+void plando_apply_spikes(dw_rom *rom);
+void plando_apply_encounters(dw_rom *rom);
+BOOL plando_apply_shops(dw_rom *rom);
+BOOL plando_apply_player(dw_rom *rom);
+void plando_apply_enemies(dw_rom *rom);
+void plando_apply_xp(dw_rom *rom);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

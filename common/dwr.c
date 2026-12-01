@@ -24,6 +24,7 @@
 #include "expansion.h"
 #include "credit_music.h"
 #include "flute_music.h"
+#include "plando.h"
 
 /* The [ and ] are actually opening/closing quotes. The / is .'. = is .. */
 const char alphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -154,7 +155,8 @@ static void update_flags(dw_rom *rom)
  * @param flags The flags received from the user.
  * @return A boolean indicating whether initialization was sucessful
  */
-static BOOL dwr_init(dw_rom *rom, const char *input_file, char *flags)
+static BOOL dwr_init(dw_rom *rom, const char *input_file, char *flags,
+        dw_plando *plando)
 {
     FILE *input;
     int read;
@@ -185,7 +187,13 @@ static BOOL dwr_init(dw_rom *rom, const char *input_file, char *flags)
     memset(rom->flags, 0, 25);
     base32_decode(rom->flags_encoded, rom->flags);
 
-    update_flags(rom);
+    rom->plando = plando;
+    if (plando) {
+        /* randomization is turned off, plando data is used instead */
+        plando_sanitize_flags(rom);
+    } else {
+        update_flags(rom);
+    }
 
     rom->map.chest_access = rom->chest_access;
     /* subtract 0x9d5d from these pointers */
@@ -1450,7 +1458,8 @@ static void update_title_screen(dw_rom *rom)
 
     printf("Updating title screen...\n");
     pos = pvpatch(pos, 4, 0xf7, 32, 0x5f, 0xfc); /* blank line */
-    pos = center_title_text(pos, "RANDOMIZER");  /* RANDOMIZER text */
+    /* RANDOMIZER text */
+    pos = center_title_text(pos, rom->plando ? "PLANDOMIZER" : "RANDOMIZER");
     pos = pvpatch(pos, 4, 0xf7, 32, 0x5f, 0xfc); /* blank line */
     pos = center_title_text(pos, DWR_VERSION);   /* version number */
 
@@ -1460,8 +1469,13 @@ static void update_title_screen(dw_rom *rom)
     pos = pvpatch(pos, 4, 0xf7, 32, 0x5f, 0xfc); /* blank line */
 
     //pos = center_title_text(pos, (const char *)rom->flags_encoded); /* flags */
-    pos = center_title_text(pos, "Seed number:");
-    snprintf((char *)text, 33, "%"PRIu64, rom->seed);
+    if (rom->plando) {
+        pos = center_title_text(pos, "Plando:");
+        snprintf((char *)text, 25, "%s", rom->plando->name);
+    } else {
+        pos = center_title_text(pos, "Seed number:");
+        snprintf((char *)text, 33, "%"PRIu64, rom->seed);
+    }
 
      /* blank line */
     pos = pad_title_screen(pos, end, 15 + strlen((const char *)text));
@@ -4135,8 +4149,9 @@ void instant_name_print(dw_rom *rom)
  *
  * @param rom The rom struct
  */
-void apply_stuff_to_rom(dw_rom *rom)
+BOOL apply_stuff_to_rom(dw_rom *rom)
 {
+    dw_plando *plando = rom->plando;
 
     /* Clear the unused code so we can make sure it's unused */
 #ifdef CLEAR_ALL_UNUSED_DATA
@@ -4155,22 +4170,48 @@ void apply_stuff_to_rom(dw_rom *rom)
     show_spells_learned(rom);
     other_patches(rom);
     short_charlock(rom);
-    do_chest_flags(rom);
+    if (plando) {
+        if (!plando_apply_treasures(rom))
+            return FALSE;
+    } else {
+        do_chest_flags(rom);
+    }
     stair_shuffle(rom);
-    check_quest_items(rom);
-    map_generate_terrain(rom);
+    if (plando) {
+        if (!plando_apply_world(rom))
+            return FALSE;
+    } else {
+        check_quest_items(rom);
+        map_generate_terrain(rom);
+    }
     spike_rewrite(rom);
-    randomize_attack_patterns(rom);
-    randomize_zone_layout(rom);
-    randomize_zones(rom);
-    randomize_shops(rom);
-    randomize_growth(rom);
-    randomize_spells(rom);
-    update_drops(rom);
-    update_mp_reqs(rom);
-    update_enemy_hp(rom);
+    if (plando) {
+        /* Everything below is dictated by the plando file rather than being
+         * randomized. Anything the file leaves out stays as in the original
+         * game. */
+        plando_apply_spikes(rom);
+        plando_apply_encounters(rom);
+        if (!plando_apply_shops(rom))
+            return FALSE;
+        if (!plando_apply_player(rom))
+            return FALSE;
+        plando_apply_enemies(rom);
+    } else {
+        randomize_attack_patterns(rom);
+        randomize_zone_layout(rom);
+        randomize_zones(rom);
+        randomize_shops(rom);
+        randomize_growth(rom);
+        randomize_spells(rom);
+        update_drops(rom);
+        update_mp_reqs(rom);
+        update_enemy_hp(rom);
+    }
     dwr_fighters_ring(rom);
-    lower_xp_reqs(rom);
+    if (plando)
+        plando_apply_xp(rom);
+    else
+        lower_xp_reqs(rom);
     dwr_death_necklace(rom);
     dwr_menu_wrap(rom);
     npc_guillotine(rom);
@@ -4229,6 +4270,7 @@ void apply_stuff_to_rom(dw_rom *rom)
     forfeit_trigger(rom);
     stat_build_choices(rom);
     not_sharing_the_world(rom);
+    return TRUE;
 }
 
 
@@ -4244,7 +4286,7 @@ uint64_t dwr_randomizeWithoutWinterTheme(const char* input_file, uint64_t seed, 
     dw_rom rom;
 
     mt_init(seed);
-    if (!dwr_init(&rom, input_file, flags)) {
+    if (!dwr_init(&rom, input_file, flags, NULL)) {
         return 0;
     }
     rom.seed = seed;
@@ -4285,7 +4327,7 @@ uint64_t dwr_randomize(const char* input_file, uint64_t seed, char *flags,
     printf("Using flags %s\n", flags);
 
     mt_init(seed);
-    if (!dwr_init(rom, input_file, flags)) {
+    if (!dwr_init(rom, input_file, flags, NULL)) {
         return 0;
     }
     rom->seed = seed;
@@ -4325,6 +4367,152 @@ uint64_t dwr_randomize(const char* input_file, uint64_t seed, char *flags,
     free(rom->header);
     free(rom->expansion);
     free(rom);
+    return crc;
+}
+
+/**
+ * Makes a string safe for use in a file name.
+ */
+static void filename_safe(char *dest, const char *src, size_t size)
+{
+    size_t i;
+
+    for (i=0; src[i] && i < size - 1; i++) {
+        if (isalnum((unsigned char)src[i]) || src[i] == '-' || src[i] == '_')
+            dest[i] = src[i];
+        else
+            dest[i] = '_';
+    }
+    dest[i] = '\0';
+    if (!i)
+        strncpy(dest, "plando", size);
+}
+
+/**
+ * Runs the plando process up to the point where the checksum is taken,
+ * without the winter theme. Used for the checksum when winter theme is on.
+ */
+static uint64_t dwr_plando_without_winter_theme(const char *input_file,
+        uint64_t seed, char *flags, dw_plando *plando)
+{
+    uint64_t crc = 0;
+    /* on the heap: dw_rom is large and the emscripten stack is small */
+    dw_rom *rom = malloc(sizeof(dw_rom));
+
+    mt_init(seed);
+    if (!dwr_init(rom, input_file, flags, plando)) {
+        free(rom);
+        return 0;
+    }
+    rom->seed = seed;
+    if (apply_stuff_to_rom(rom))
+        crc = crc64(0, rom->content, 0x10000);
+    free(rom->header);
+    free(rom->expansion);
+    free(rom);
+    return crc;
+}
+
+/**
+ * Creates a Dragon Warrior rom from a plando file rather than randomizing.
+ *
+ * @param input_file The name of the original rom file
+ * @param plando_text The contents of the plando (JSON) file
+ * @param flags Flags to use for the non-random options. If NULL or empty, the
+ *      flags from the plando file are used, or the default flags if the file
+ *      has none. Any flags that involve randomization are turned off.
+ * @param sprite_name The player sprite to use
+ * @param output_dir The directory to write the new file to
+ * @return A checksum for the new rom, or 0 if there was an error.
+ */
+uint64_t dwr_plando(const char *input_file, const char *plando_text,
+        const char *flags, const char *sprite_name, const char *output_dir)
+{
+    uint64_t crc = 0, seed;
+    char output_file[1025] = { 0 };
+    char safe_name[65];
+    char use_flags[41] = DEFAULT_FLAGS;
+    dw_plando *plando;
+    dw_rom *rom;
+
+    check_structs();
+
+    plando = plando_parse(plando_text);
+    if (!plando)
+        return 0;
+
+    if (flags && *flags) {
+        strncpy(use_flags, flags, 40);
+    } else if (plando->has_flags) {
+        strncpy(use_flags, plando->flags, 40);
+    }
+    use_flags[40] = '\0';
+
+    /* The seed is only used for cosmetic things (music, random sprite) */
+    if (plando->has_seed) {
+        seed = plando->seed;
+    } else {
+        seed = crc64(0, (const uint8_t*)plando_text, strlen(plando_text));
+    }
+
+    filename_safe(safe_name, plando->name, sizeof(safe_name));
+    snprintf(output_file, 1024, "%s/DWPlando.%s.%s.nes", output_dir,
+            safe_name, use_flags);
+    printf("Using plando \"%s\"\n", plando->name);
+    printf("Using flags %s\n", use_flags);
+
+    rom = malloc(sizeof(dw_rom));
+    mt_init(seed);
+    if (!dwr_init(rom, input_file, use_flags, plando)) {
+        plando_free(plando);
+        free(rom);
+        return 0;
+    }
+    rom->seed = seed;
+    winter_theme(rom);
+
+    if (!apply_stuff_to_rom(rom)) {
+        fprintf(stderr, "Unable to create the ROM from this plando file.\n");
+        free(rom->header);
+        free(rom->expansion);
+        free(rom);
+        plando_free(plando);
+        return 0;
+    }
+
+    crc = crc64(0, rom->content, 0x10000);
+    printf("Checksum: %016"PRIx64"\n", crc);
+    if (WINTER_THEME(rom)) {
+        crc = dwr_plando_without_winter_theme(input_file, seed, use_flags,
+                plando);
+        printf("Checksum without winter theme: %016"PRIx64"\n", crc);
+    }
+
+    begin_quest_checksum(rom, crc);
+
+    update_title_screen(rom);
+    no_screen_flash(rom);
+    no_red_flash(rom);
+    disable_music(rom);
+
+    mt_init(seed + 1);
+
+    skip_vanilla_credits(rom);
+    setup_expansion(rom);
+
+    sprite(rom, sprite_name);
+    invisible_npcs(rom); // in case the custom sprite also changed NPCS.
+    noir_mode(rom);
+
+    if (!dwr_write(rom, output_file)) {
+        crc = 0;
+    } else {
+        printf("Wrote %s\n", output_file);
+    }
+    free(rom->header);
+    free(rom->expansion);
+    free(rom);
+    plando_free(plando);
     return crc;
 }
 
