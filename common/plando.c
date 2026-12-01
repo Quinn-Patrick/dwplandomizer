@@ -1428,12 +1428,50 @@ too_big:
     return FALSE;
 }
 
+/*
+ * The highest value each stat (str, agi, hp, mp) can have in the level table
+ * before the game misbehaves. These were found by reading the game's code and
+ * confirmed in an emulator:
+ *
+ * - Attack power is calculated in one byte with no overflow check as
+ *   strength + weapon (Erdrick's Sword: 40) + Fighter's Ring (2)
+ *   + Death Necklace (10, with the "Enable Death Necklace" flag), so a
+ *   strong hero's attack wraps around to almost nothing. It is kept at 254
+ *   or below, since the damage formula also misbehaves slightly at exactly
+ *   255.
+ * - Herbs add 23-30 HP without an overflow check, so with more than 225 max
+ *   HP, using an herb at high HP leaves the hero with almost no HP. With the
+ *   "Magic Herbs" flag the same happens to MP.
+ * - Agility is only used halved or in 16-bit math, so it can be anything.
+ *
+ * The hero's name (or chosen build) shrinks two of the four stats to
+ * 90% + 3, which never takes a large stat above its table value, so these
+ * limits hold for every name.
+ */
+void plando_stat_limits(const dw_rom *rom, int limits[4])
+{
+    limits[0] = 254 - 40 - 2 - (DEATH_NECKLACE(rom) ? 10 : 0);
+    limits[1] = 255;
+    limits[2] = 255 - 30;
+    limits[3] = MAGIC_HERBS(rom) ? 255 - 30 : 255;
+}
+
+static const char *const stat_limit_reasons[4] = {
+    "strength plus Erdrick's Sword, the Fighter's Ring and the Death Necklace "
+        "(when enabled) must stay below 255 or attack power overflows",
+    "",
+    "herbs can overflow max HP above this",
+    "with the Magic Herbs flag, herbs can overflow max MP above this",
+};
+
 BOOL plando_apply_player(dw_rom *rom)
 {
     dw_plando *p = rom->plando;
     dw_stats *stats;
-    int base[4], gains[29][4], total[4], i, j;
+    int base[4], gains[29][4], total[4], limits[4], i, j;
     uint8_t *values;
+
+    plando_stat_limits(rom, limits);
 
     if (p->has_base_stats || p->has_gains) {
         /* start from the ROM's stats so either part can be left out */
@@ -1457,6 +1495,13 @@ BOOL plando_apply_player(dw_rom *rom)
                 if (total[j] < 0 || total[j] > 255) {
                     fprintf(stderr, "Plando error: %s at level %d would be %d "
                             "(must be 0-255)\n", stat_names[j], i+1, total[j]);
+                    return FALSE;
+                }
+                if (total[j] > limits[j]) {
+                    fprintf(stderr, "Plando error: %s at level %d would be %d. "
+                            "The maximum with these flags is %d: %s.\n",
+                            stat_names[j], i+1, total[j], limits[j],
+                            stat_limit_reasons[j]);
                     return FALSE;
                 }
                 values[j] = total[j]; /* str, agi, hp, mp */

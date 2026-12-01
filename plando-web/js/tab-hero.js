@@ -1,7 +1,7 @@
 // Hero tab: stats at each level, XP needed and spells.
 
 import * as D from './data.js';
-import { state } from './model.js';
+import { state, statLimits } from './model.js';
 import { el } from './util.js';
 import { numField, selField, revertButton } from './fields.js';
 
@@ -12,6 +12,7 @@ export function render(container) {
   root = container;
   const p = state.plando.player;
   const totalCells = [];
+  const limits = statLimits();
 
   const updateTotals = () => {
     const t = { ...p.base_stats };
@@ -19,7 +20,8 @@ export function render(container) {
       if (i > 0) for (const s of STAT_KEYS) t[s] += p.stat_gains[i - 1][s];
       for (const s of STAT_KEYS) {
         cells[s].textContent = t[s];
-        cells[s].classList.toggle('bad', t[s] > 255);
+        cells[s].classList.toggle('bad', t[s] > limits[s].max);
+        cells[s].title = t[s] > limits[s].max ? `Too high: the maximum is ${limits[s].max}` : '';
       }
     });
   };
@@ -27,7 +29,8 @@ export function render(container) {
   const table = el('table', { class: 'grid-table' },
     el('tr', {}, el('th', { text: 'Level' }), el('th', { text: 'Total XP needed' }),
       ...STAT_KEYS.map(s => el('th', { text: '+' + D.STATS[s] })),
-      ...STAT_KEYS.map(s => el('th', { class: 'total', text: D.STATS[s] }))));
+      ...STAT_KEYS.map(s => el('th', { class: 'total', text: `${D.STATS[s]} (max ${limits[s].max})`,
+        title: `Maximum ${limits[s].max}: ${limits[s].why}` }))));
   for (let lv = 1; lv <= 30; lv++) {
     const cells = Object.fromEntries(STAT_KEYS.map(s => [s, el('td', { class: 'total' })]));
     totalCells.push(cells);
@@ -57,7 +60,9 @@ export function render(container) {
     el('div', { class: 'two-col' },
       el('div', {},
         el('h3', { text: 'Growth' }),
-        el('p', { class: 'hint', text: 'Level 1 has the starting stats. Every other level lists how much each stat goes up, so stats can never go down. The right-hand columns show the totals (255 at most). Stat build options in the flags still apply on top of these.' }),
+        el('p', { class: 'hint', text: 'Level 1 has the starting stats. Every other level lists how much each stat goes up, so stats can never go down. The right-hand columns show the totals.' }),
+        el('p', { class: 'hint', text: `Maximums: strength ${limits.str.max} (strength, Erdrick's Sword, the Fighter's Ring${limits.str.max < 212 ? ' and the Death Necklace' : ''} add up to the attack power, which overflows past 255), max HP ${limits.hp.max} (herbs overflow HP past 255)${limits.mp.max < 255 ? `, max MP ${limits.mp.max} (Magic Herbs overflow MP past 255)` : ''}. Some depend on the flags.` }),
+        el('p', { class: 'hint', text: "The hero's name (or chosen build, with the Build Options flag) lowers two of the four stats to 90% + 3 of these values; the other two are exactly as shown. Very small stats can end up to 3 higher, but large stats never go above the table, so the maximums apply to every name." }),
         el('div', { class: 'buttons' },
           revertButton('Revert growth', [['player', 'base_stats'], ['player', 'stat_gains']], () => render(root)),
           revertButton('Revert XP', [['player', 'xp']], () => render(root))),

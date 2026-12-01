@@ -262,6 +262,26 @@ export function locationAt(x, y) {
   return D.LOCATIONS.find(l => typeof locs[l.key] === 'object' && locs[l.key].x === x && locs[l.key].y === y);
 }
 
+/**
+ * The highest safe value of each stat in the level table with the current
+ * flags. Keep in sync with plando_stat_limits() in common/plando.c, which has
+ * the details. The hero's name only ever lowers large stats, so these hold for
+ * every name.
+ */
+export function statLimits() {
+  const necklace = getFlag(flagByName('Enable Death Necklace')) === 1;
+  const magicHerbs = getFlag(flagByName('Magic Herbs')) === 1;
+  return {
+    str: { max: 254 - 40 - 2 - (necklace ? 10 : 0),
+      why: `attack = strength + Erdrick's Sword (40) + Fighter's Ring (2)${necklace ? ' + Death Necklace (10)' : ''} must stay below 255 or it overflows` },
+    agi: { max: 255, why: 'one byte' },
+    hp: { max: 225, why: 'herbs heal up to 30 HP and overflow above 255' },
+    mp: magicHerbs
+      ? { max: 225, why: 'with Magic Herbs, herbs restore up to 30 MP and overflow above 255' }
+      : { max: 255, why: 'one byte' },
+  };
+}
+
 /* ---- validation ---- */
 
 export function validate() {
@@ -312,14 +332,18 @@ export function validate() {
   }
 
   // hero
+  const limits = statLimits();
   const total = { ...p.player.base_stats };
-  p.player.stat_gains.forEach((g, i) => {
+  const reported = {};
+  for (let lv = 1; lv <= 30; lv++) {
     for (const s of Object.keys(D.STATS)) {
-      total[s] += g[s];
-      if (total[s] > 255 && total[s] - g[s] <= 255)
-        errors.push(['hero', `${D.STATS[s]} reaches ${total[s]} at level ${i + 2}; the maximum is 255.`]);
+      if (lv > 1) total[s] += p.player.stat_gains[lv - 2][s];
+      if (total[s] > limits[s].max && !reported[s]) {
+        reported[s] = true;
+        errors.push(['hero', `${D.STATS[s]} reaches ${total[s]} at level ${lv}; the maximum is ${limits[s].max} (${limits[s].why}).`]);
+      }
     }
-  });
+  }
   p.player.xp.forEach((v, i) => {
     if (i && v < p.player.xp[i - 1]) warnings.push(['hero', `Level ${i + 2} needs less XP than level ${i + 1}.`]);
   });

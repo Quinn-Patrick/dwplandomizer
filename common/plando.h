@@ -157,6 +157,9 @@ void plando_apply_spikes(dw_rom *rom);
 void plando_apply_encounters(dw_rom *rom);
 BOOL plando_apply_shops(dw_rom *rom);
 BOOL plando_apply_player(dw_rom *rom);
+
+/** The highest safe value of each stat (str, agi, hp, mp) for these flags */
+void plando_stat_limits(const dw_rom *rom, int limits[4]);
 void plando_apply_enemies(dw_rom *rom);
 void plando_apply_xp(dw_rom *rom);
 

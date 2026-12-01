@@ -25,6 +25,33 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ORIGINAL = os.path.join(HERE, "..", "plando", "original_game.json")
 SHOPS = ["kol", "brecconary", "garinham", "cantlin_1", "cantlin_2",
          "cantlin_3", "rimuldar"]
+B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+DEFAULT_FLAGS = "IVIAAVCEKACAAAAAAAAAAEAUAAQBAAAAABYCAAAA"
+
+
+def flags_with(byte, mask, value, flags=DEFAULT_FLAGS):
+    """Returns a flag string with some bits changed"""
+    bits = "".join(format(B32.index(c), "05b") for c in flags)
+    data = [int(bits[i:i + 8], 2) for i in range(0, 200, 8)]
+    data[byte] = (data[byte] & ~mask) | value
+    bits = "".join(format(b, "08b") for b in data)
+    return "".join(B32[int(bits[i:i + 5], 2)] for i in range(0, 200, 5))
+
+
+NO_NECKLACE = flags_with(3, 0x30, 0)          # Enable Death Necklace off
+MAGIC_HERBS = flags_with(16, 0x03, 0x01)      # Magic Herbs on
+
+
+def with_stats(base, flags=None, **stats):
+    """A plando with level 1 stats set and no growth"""
+    p = copy.deepcopy(base)
+    p["player"]["base_stats"].update(stats)
+    for g in p["player"]["stat_gains"]:
+        for k in stats:
+            g[k] = 0
+    if flags:
+        p["flags"] = flags
+    return p
 
 
 def generate(binary, rom, plando, tmp):
@@ -131,9 +158,29 @@ def main():
         p = copy.deepcopy(base)
         p["typo"] = True
         bad.append(("unknown key", p))
+        # stats that would overflow in game (see plando_stat_limits())
+        bad.append(("strength 203 (attack overflows with the Death Necklace)", with_stats(base, str=203)))
+        bad.append(("strength 213 (attack overflows)", with_stats(base, NO_NECKLACE, str=213)))
+        bad.append(("max HP 226 (herbs overflow)", with_stats(base, hp=226)))
+        bad.append(("max MP 226 with Magic Herbs", with_stats(base, MAGIC_HERBS, mp=226)))
+        p = with_stats(base, hp=200)
+        p["player"]["stat_gains"][28]["hp"] = 26
+        bad.append(("max HP over 225 only at level 30", p))
         for name, plando in bad:
             code, out, crc, made = generate(binary, rom, plando, tmp)
             check(f"rejected: {name}", code != 0 and not made, out)
+
+        good = [
+            ("strength 202 with the Death Necklace", with_stats(base, str=202)),
+            ("strength 212 without the Death Necklace", with_stats(base, NO_NECKLACE, str=212)),
+            ("max HP 225", with_stats(base, hp=225)),
+            ("max MP 255 without Magic Herbs", with_stats(base, mp=255)),
+            ("max MP 225 with Magic Herbs", with_stats(base, MAGIC_HERBS, mp=225)),
+            ("agility 255", with_stats(base, agi=255)),
+        ]
+        for name, plando in good:
+            code, out, crc, made = generate(binary, rom, plando, tmp)
+            check(f"accepted: {name}", code == 0 and made, out)
 
     print("%d failure%s" % (failures, "" if failures == 1 else "s"))
     return 1 if failures else 0

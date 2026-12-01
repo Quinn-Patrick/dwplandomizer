@@ -316,16 +316,37 @@ The amount of gold in gold chests is set by the "Chest Gold Amount" flag.
 ```
 
 * `base_stats` are the level 1 stats. `stat_gains` are how much each stat goes
-  up at each level, so stats can never go down. Every stat must stay at or
-  below 255.
+  up at each level, so stats can never go down. Each stat has a maximum (see
+  below).
 * `xp` values are 0-65535.
 * `spells` gives the level (1-30) each spell is learned at; `0`, `null` or
   leaving a spell out means it is never learned. Make sure the hero has some MP
   by the time a spell is learned (a warning is printed otherwise).
 * `spell_costs` (MP, 0-255) is optional; any spell left out keeps its cost.
 
-Stat build options (the "Build" flags) still apply on top of these stats in
-game.
+**Stat maximums.** The game keeps each stat in one byte and has a few places
+where large values overflow, so some stats are limited below 255 at every
+level:
+
+| Stat | Maximum | Reason |
+|------|---------|--------|
+| Strength | 202 with "Enable Death Necklace" (the default), otherwise 212 | Attack power is strength + Erdrick's Sword (40) + Fighter's Ring (2) + Death Necklace (10), added up in one byte with no overflow check. Above 255 it wraps around (strength 230 with Erdrick's Sword gives an attack power of 14). Attack is kept at 254 because the damage formula also has a quirk at exactly 255. |
+| Agility | 255 | Only used halved (defense) or in 16-bit math. |
+| Max HP | 225 | Herbs add 23-30 HP with no overflow check, so an herb at high HP would leave the hero with almost no HP (250/250 HP plus an herb gives 20 HP). |
+| Max MP | 225 with "Magic Herbs", otherwise 255 | Magic Herbs make herbs restore MP using the same code. |
+
+Healing spells, inns and leveling up handle large values correctly. These
+limits were found by reading the game's code and confirmed in an emulator.
+
+**The hero's name.** The game adds up the first four letters of the hero's
+name and uses that to pick two of the four stats (strength or MP, and agility
+or HP). Those two are reduced to 90% of the table value plus 3; the other two
+are exactly the table value. (The original game adds 0-3 depending on the name;
+the randomizer always adds 3. With the Build Options flags the player picks the
+build instead of the name deciding, using the same formula, and "No builds"
+skips the reduction.) This lowers large stats and can raise very small ones by
+up to 3, but never takes a stat above its table value, so the maximums above
+hold for every name.
 
 ### `shops`
 
