@@ -13,6 +13,7 @@ const gen = {
   result: null,
 };
 let sprites = null;
+const chosenSprite = () => localStorage.getItem('plando.sprite') || 'Loto';
 
 function storedRom() {
   const b64 = localStorage.getItem('plando.rom');
@@ -85,12 +86,12 @@ async function generateRom() {
   } else {
     text = gen.upload.text;
   }
+  // read the sprite before re-rendering, which rebuilds the drop down
+  const sprite = chosenSprite();
   gen.busy = true;
   gen.result = null;
   render(root);
   try {
-    const sprite = root.querySelector('#sprite').value;
-    localStorage.setItem('plando.sprite', sprite);
     gen.result = await wasm.generate(rom.bytes, text, sprite);
     if (gen.result.ok) download(gen.result.name, gen.result.data);
   } catch (e) {
@@ -112,10 +113,14 @@ export function render(container) {
 
   const spriteSel = el('select', { id: 'sprite' });
   const preview = el('img', { class: 'sprite-preview', alt: '' });
-  const setPreview = () => { preview.src = 'sprites/' + spriteSel.value + '.png'; };
-  spriteSel.addEventListener('change', setPreview);
+  const setPreview = () => { preview.src = 'sprites/' + encodeURIComponent(spriteSel.value) + '.png'; };
+  spriteSel.addEventListener('change', () => {
+    // remember the choice right away so re-rendering the tab keeps it
+    localStorage.setItem('plando.sprite', spriteSel.value);
+    setPreview();
+  });
   const fillSprites = names => {
-    const cur = localStorage.getItem('plando.sprite') || 'Loto';
+    const cur = chosenSprite();
     spriteSel.replaceChildren(...names.map(n => el('option', { value: n, text: n, selected: n === cur })));
     setPreview();
   };
