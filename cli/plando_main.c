@@ -20,7 +20,7 @@ static void print_usage(const char *command)
             "\"flags\" in the\n");
     printf("             plando file). Options that involve randomization "
             "are always off.\n");
-    printf("  -s sprite  The player sprite to use (default: Erdrick)\n");
+    printf("  -s sprite  The player sprite to use (default: Loto, the normal hero)\n");
     printf("\n");
     printf("Sprite should be one of: ");
     for(i=0; i < sprite_count(); i++) {
@@ -67,7 +67,7 @@ static char *read_file(const char *filename)
 
 int main(int argc, char **argv)
 {
-    const char *flags = NULL, *sprite = "Erdrick";
+    const char *flags = NULL, *sprite = "Loto";
     const char *positional[3];
     int i, npos = 0;
     char *text;

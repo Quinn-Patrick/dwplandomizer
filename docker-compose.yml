@@ -1,0 +1,7 @@
+services:
+  plandomizer:
+    build: .
+    image: dw-plandomizer
+    ports:
+      - "8080:80"
+    restart: unless-stopped

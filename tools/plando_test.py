@@ -2,93 +2,96 @@
 """
 Tests for plando support.
 
-For each ROM given, the ROM is exported to a plando file, a new ROM is made
-from that plando file with dwplando, and the new ROM is exported again. Both
-exports must match exactly. A few invalid plando files are also checked to
-make sure they are rejected.
+Usage: plando_test.py <dwplando binary> <original rom>
 
-Usage: plando_test.py <dwplando binary> <original rom> [other roms...]
-
-The other ROMs can be randomizer output, which tests a wide variety of data.
+Checks that:
+  * plando/original_game.json produces the same game as an empty plando file
+    (same checksum), i.e. the file really describes the original game
+  * generating is deterministic
+  * changing a value changes the game
+  * a set of invalid plando files are rejected
 """
 
 import copy
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import plando_export  # noqa: E402
+HERE = os.path.dirname(os.path.abspath(__file__))
+ORIGINAL = os.path.join(HERE, "..", "plando", "original_game.json")
+SHOPS = ["kol", "brecconary", "garinham", "cantlin_1", "cantlin_2",
+         "cantlin_3", "rimuldar"]
 
 
-def diff(a, b, path=""):
-    """Returns a list of differences between two plando dicts."""
-    out = []
-    if isinstance(a, dict) and isinstance(b, dict):
-        for k in sorted(set(a) | set(b)):
-            if not path and k in ("name", "flags"):
-                continue
-            if k not in a or k not in b:
-                out.append("%s/%s is missing on one side" % (path, k))
-            else:
-                out += diff(a[k], b[k], "%s/%s" % (path, k))
-    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-        for i, (x, y) in enumerate(zip(a, b)):
-            out += diff(x, y, "%s[%d]" % (path, i))
-    elif a != b:
-        out.append("%s: %r != %r" % (path, a, b))
-    return out
-
-
-def generate(binary, rom, plando, tmp, flags=None):
-    """Runs dwplando. Returns (returncode, output, rom path or None)."""
+def generate(binary, rom, plando, tmp):
+    """Runs dwplando. Returns (returncode, output, checksum, rom bytes)."""
     plando_file = os.path.join(tmp, "test.json")
     with open(plando_file, "w") as f:
         json.dump(plando, f)
-    outdir = os.path.join(tmp, "out")
-    os.makedirs(outdir, exist_ok=True)
-    for old in glob.glob(os.path.join(outdir, "*.nes")):
-        os.remove(old)
-    cmd = [binary]
-    if flags:
-        cmd += ["-f", flags]
-    cmd += [rom, plando_file, outdir]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    outdir = tempfile.mkdtemp(dir=tmp)
+    proc = subprocess.run([binary, rom, plando_file, outdir],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           universal_newlines=True)
+    m = re.search(r"^Checksum: ([0-9a-f]+)", proc.stdout, re.M)
     roms = glob.glob(os.path.join(outdir, "*.nes"))
-    return proc.returncode, proc.stdout, roms[0] if roms else None
+    data = open(roms[0], "rb").read() if roms else None
+    return proc.returncode, proc.stdout, m.group(1) if m else None, data
 
 
 def main():
-    if len(sys.argv) < 3:
+    if len(sys.argv) != 3:
         print(__doc__)
         return 2
-    binary, original = sys.argv[1], sys.argv[2]
+    binary, rom = sys.argv[1], sys.argv[2]
+    base = json.load(open(ORIGINAL))
     failures = 0
 
-    with tempfile.TemporaryDirectory() as tmp:
-        # round trips
-        for rom in sys.argv[2:]:
-            plando = plando_export.export(rom, "Test")
-            code, output, made = generate(binary, original, plando, tmp)
-            if code or not made:
-                print("FAIL round trip %s: dwplando failed\n%s" % (rom, output))
-                failures += 1
-                continue
-            again = plando_export.export(made, "Test")
-            problems = diff(plando, again)
-            if problems:
-                print("FAIL round trip %s:" % rom)
-                for p in problems[:20]:
-                    print("    " + p)
-                failures += 1
-            else:
-                print("ok   round trip %s" % os.path.basename(rom))
+    def check(name, cond, detail=""):
+        nonlocal failures
+        print(("ok   " if cond else "FAIL ") + name)
+        if not cond:
+            failures += 1
+            if detail:
+                print("    " + detail[-2000:].replace("\n", "\n    "))
 
-        base = plando_export.export(original, "Test")
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out, full_crc, full_rom = generate(binary, rom, base, tmp)
+        check("original_game.json generates a ROM", code == 0 and full_rom, out)
+        code, out, empty_crc, _ = generate(binary, rom, {"name": "Test"}, tmp)
+        check("an empty plando generates a ROM", code == 0, out)
+        check("original_game.json matches the original game (same checksum)",
+              full_crc and full_crc == empty_crc, f"{full_crc} != {empty_crc}")
+        _, _, _, again = generate(binary, rom, base, tmp)
+        check("generation is deterministic", again == full_rom)
+
+        # every section of the file has an effect
+        changes = {
+            "world": lambda p: (p["world"]["locations"].update(kol={"x": 60, "y": 30}),
+                                p["world"]["tiles"].__setitem__(10, p["world"]["tiles"][10][:104] + "F"
+                                                                 + p["world"]["tiles"][10][105:])),
+            "treasures": lambda p: p["treasures"]["chests"][0].update(item="herb"),
+            "search": lambda p: p["treasures"]["search"].update(kol="none"),
+            "player": lambda p: p["player"]["stat_gains"][3].update(hp=9),
+            "xp": lambda p: p["player"]["xp"].__setitem__(5, 300),
+            "spells": lambda p: p["player"]["spells"].update(hurtmore=0),
+            "spell_costs": lambda p: p["player"]["spell_costs"].update(heal=1),
+            "shops": lambda p: p["shops"]["weapon_shops"].update(kol=["club"]),
+            "prices": lambda p: p["shops"]["prices"].update(club=1),
+            "enemies": lambda p: p["enemies"]["slime"].update(xp=500),
+            "fixed_encounters": lambda p: p["fixed_encounters"].update(hauksness="slime"),
+            "zones": lambda p: p["encounters"]["zones"][0].__setitem__(0, "golem"),
+            "overworld zones": lambda p: p["encounters"]["overworld"][0].__setitem__(0, 9),
+            "dungeon zones": lambda p: p["encounters"]["dungeons"].update(hauksness=3),
+        }
+        for name, change in changes.items():
+            p = copy.deepcopy(base)
+            change(p)
+            code, out, crc, _ = generate(binary, rom, p, tmp)
+            check(f"changing {name} changes the game", code == 0 and crc and crc != full_crc, out)
 
         # invalid files must be rejected
         bad = []
@@ -120,8 +123,7 @@ def main():
         p = copy.deepcopy(base)
         p["shops"]["weapon_shops"] = {
             s: ["bamboo_pole", "club", "copper_sword", "hand_axe",
-                "broad_sword", "flame_sword", "clothes"]
-            for s in plando_export.SHOP_NAMES}
+                "broad_sword", "flame_sword", "clothes"] for s in SHOPS}
         bad.append(("too many shop items", p))
         p = copy.deepcopy(base)
         p["encounters"]["overworld"][0][0] = 16
@@ -130,34 +132,8 @@ def main():
         p["typo"] = True
         bad.append(("unknown key", p))
         for name, plando in bad:
-            code, output, made = generate(binary, original, plando, tmp)
-            if code == 0 or made:
-                print("FAIL %s was accepted" % name)
-                failures += 1
-            else:
-                print("ok   rejected: %s" % name)
-
-        # partial files: only the listed parts change
-        p = {"format": "dwr-plando", "version": 1, "name": "Partial",
-             "enemies": {"dragonlord_2": {"hp": 1}},
-             "player": {"xp": list(range(10, 300, 10))}}
-        code, output, made = generate(binary, original, p, tmp)
-        if code or not made:
-            print("FAIL partial plando\n" + output)
-            failures += 1
-        else:
-            got = plando_export.export(made, "Test")
-            expect = copy.deepcopy(base)
-            expect["enemies"]["dragonlord_2"]["hp"] = 1
-            expect["player"]["xp"] = list(range(10, 300, 10))
-            problems = diff(expect, got)
-            if problems:
-                print("FAIL partial plando:")
-                for prob in problems[:20]:
-                    print("    " + prob)
-                failures += 1
-            else:
-                print("ok   partial plando")
+            code, out, crc, made = generate(binary, rom, plando, tmp)
+            check(f"rejected: {name}", code != 0 and not made, out)
 
     print("%d failure%s" % (failures, "" if failures == 1 else "s"))
     return 1 if failures else 0

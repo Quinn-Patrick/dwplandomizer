@@ -7,30 +7,73 @@ the world map, treasure, enemies, the hero's growth, shops and monster zones.
 All of the randomizer's non-random options (fast text, permanent torch, return
 escapes, ...) still work and are chosen with the usual flags.
 
-## Quick start
+## The web app
+
+The easiest way to make a plando is the web app in `plando-web/`. It has an
+editor for everything in the file format (including a map painter), starts
+from the original game with the randomizer's usual changes, lets you revert
+any value, downloads plando files, and generates ROMs in the browser. The ROM
+never leaves the player's computer.
+
+Players can also upload a plando file someone else made and generate a ROM
+from it without seeing what is in it. Editing an uploaded file is behind a
+button that warns about spoilers.
+
+### Running it with Docker
 
 ```sh
-# build (see "Building" below)
-cmake -S . -B build && cmake --build build
-
-# make a plando file for the original game to use as a starting point
-python3 tools/plando_export.py "Dragon Warrior (USA).nes" my_plando.json
-
-# ... edit my_plando.json ...
-
-# create the ROM
-build/dwplando "Dragon Warrior (USA).nes" my_plando.json output_dir/
-build/dwplando -f IVIAAVCEKACAAAAAAAAAAEAUAAQBAAAAABYCAAAA -s Erdrick \
-    "Dragon Warrior (USA).nes" my_plando.json output_dir/
+docker compose up -d --build
 ```
 
-`plando/original_game.json` is the original game exported as a plando file.
+Then open <http://localhost:8080>. To use a different port, change `8080` in
+`docker-compose.yml`. Without compose:
 
-`tools/plando_export.py` also works on ROMs made by the randomizer (or by
-`dwplando`), so any randomizer seed can be turned into a plando file and then
-tweaked.
+```sh
+docker build -t dw-plandomizer .
+docker run -d -p 8080:80 --restart unless-stopped dw-plandomizer
+```
 
-### Command line
+The image compiles the randomizer to WebAssembly with the official emscripten
+image and serves the result with nginx. It's a static site, so the files can
+also be hosted anywhere else (see below).
+
+### Building it without Docker
+
+With emscripten installed (`emcc` on the PATH):
+
+```sh
+sh plando-web/build.sh build/plando-web
+cd build/plando-web && python3 -m http.server 8080
+```
+
+### Defaults
+
+The editor starts from `plando/original_game.json` (the original game) with
+these changes, matching what the randomizer does when nothing is randomized:
+
+* enemy HP, XP and gold use the values from the SFC/GBC remakes (the
+  Dragonlord's 2nd form gets 165 HP; the randomizer itself also subtracts a
+  random 0-15);
+* spell MP costs use the remake values.
+
+For those values the editor has a "V" button to set the original game's value
+as well as the usual revert button. Where the original game had different gold
+chests and the tablet, the plando file has gold and a Dragon's Scale, as the
+randomizer does.
+
+A plando file that leaves something out gets the original game's value for it
+(not the randomizer's), both in `dwplando` and when opened in the editor.
+
+## Command line
+
+```sh
+cmake -S . -B build && cmake --build build
+build/dwplando "Dragon Warrior (USA).nes" my_plando.json output_dir/
+build/dwplando -f IVIAAVCEKACAAAAAAAAAAEAUAAQBAAAAABYCAAAA -s Slime     "Dragon Warrior (USA).nes" my_plando.json output_dir/
+```
+
+`plando/original_game.json` is the original game as a plando file, a good
+starting point for editing by hand.
 
 ```
 dwplando [-f flags] [-s sprite] <rom_file> <plando_file> <output_dir>
@@ -39,16 +82,14 @@ dwplando [-f flags] [-s sprite] <rom_file> <plando_file> <output_dir>
 * `-f flags` - flags for the non-random options, in the randomizer's format.
   Overrides `"flags"` in the plando file. If neither is given, the
   randomizer's default flags are used.
-* `-s sprite` - the hero sprite (default `Erdrick`).
+* `-s sprite` - the hero sprite (default `Loto`, the normal hero).
 
 The output is `<output_dir>/DWPlando.<name>.<flags>.nes`. Errors in the plando
 file are all listed (with line numbers) and no ROM is written.
 
-### Building
-
-The plando code is part of the normal build. `cmake` builds both
-`dwrandomizer` and `dwplando`. For the web version (emscripten) the function
-`dwr_plando()` is exported next to `dwr_randomize()`:
+The plando code is part of the normal build; `cmake` builds both
+`dwrandomizer` and `dwplando`. In WebAssembly builds the function
+`dwr_plando()` is exported:
 
 ```c
 uint64_t dwr_plando(const char *input_file, const char *plando_text,
@@ -61,13 +102,12 @@ the ROM checksum, or 0 on error (errors are printed to stderr).
 ### Tests
 
 ```sh
-python3 tools/plando_test.py build/dwplando "Dragon Warrior (USA).nes" [more roms...]
+python3 tools/plando_test.py build/dwplando "Dragon Warrior (USA).nes"
 ```
 
-Each ROM is exported to a plando file, rebuilt with `dwplando` and exported
-again; the two exports must be identical. Passing randomizer seeds as extra ROMs
-tests a wide range of data. It also checks that a set of invalid files are
-rejected.
+This checks that `plando/original_game.json` produces exactly the original
+game (the same checksum as an empty plando file), that every part of the
+format changes the game, and that invalid files are rejected.
 
 ## File format
 
@@ -434,5 +474,7 @@ A few of these affect plando data the same way they do in the randomizer:
   `if (plando) ... else ...` branch. Bringing a random flag back into plando
   mode means letting its randomization step run (after or instead of the
   plando step) and removing it from `plando_sanitize_flags()`.
-* `tools/plando_export.py` is the reference for reading every value back out of
-  a ROM, and doubles as documentation of where each value lives.
+* The web app is plain JavaScript modules with no build step (other than
+  compiling the C code). `plando-web/js/data.js` mirrors the name tables in
+  `common/plando.c`, and `plando-web/js/mapencode.js` is a port of the map
+  encoder used for the map size meter.

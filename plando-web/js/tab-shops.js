@@ -1,0 +1,51 @@
+// Shops tab: weapon shop contents and equipment prices.
+
+import * as D from './data.js';
+import { state, changed } from './model.js';
+import { el, options, eq, clone } from './util.js';
+import { numField, revertButton } from './fields.js';
+
+let root;
+
+function shopEditor(key) {
+  const list = state.plando.shops.weapon_shops[key];
+  const def = state.defaults.shops.weapon_shops[key];
+  const redraw = () => { changed('shops'); render(root); };
+  const rows = list.map((item, i) => el('li', {},
+    el('span', { text: D.EQUIPMENT[item] }),
+    el('span', { class: 'row-buttons' },
+      el('button', { type: 'button', class: 'tiny', text: '▲', title: 'Move up', disabled: i === 0,
+        onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; redraw(); } }),
+      el('button', { type: 'button', class: 'tiny', text: '▼', title: 'Move down', disabled: i === list.length - 1,
+        onclick: () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; redraw(); } }),
+      el('button', { type: 'button', class: 'tiny', text: '✕', title: 'Remove',
+        onclick: () => { list.splice(i, 1); redraw(); } }))));
+  const available = D.SELLABLE.filter(k => !list.includes(k));
+  const add = el('select', {}, el('option', { value: '', text: '+ Add item…' }),
+    options(Object.fromEntries(available.map(k => [k, D.EQUIPMENT[k]]))));
+  add.disabled = list.length >= D.SHOP_MAX_ITEMS;
+  add.addEventListener('change', () => { if (add.value) { list.push(add.value); redraw(); } });
+  const modified = !eq(list, def);
+  return el('div', { class: 'shop' + (modified ? ' modified' : '') },
+    el('h4', {}, D.SHOPS[key], ' ',
+      el('button', { type: 'button', class: 'revert' + (modified ? '' : ' hidden'), text: '↺', title: 'Revert this shop',
+        onclick: () => { state.plando.shops.weapon_shops[key] = clone(def); redraw(); } })),
+    el('ol', {}, ...rows), add);
+}
+
+export function render(container) {
+  root = container;
+  const total = Object.values(state.plando.shops.weapon_shops).reduce((n, l) => n + l.length, 0);
+  container.replaceChildren(
+    el('p', { class: 'hint', text: `Each shop sells 1 to ${D.SHOP_MAX_ITEMS} different items, listed in the order shown. The game has room for ${D.SHOP_TOTAL_ITEMS} items across all the shops.` }),
+    el('div', { class: total > D.SHOP_TOTAL_ITEMS ? 'count bad' : 'count', text: `${total} / ${D.SHOP_TOTAL_ITEMS} shop items used` }),
+    el('div', { class: 'buttons' }, revertButton('Revert all shops', [['shops', 'weapon_shops']], () => render(root))),
+    el('div', { class: 'shops' }, ...Object.keys(D.SHOPS).map(shopEditor)),
+    el('h3', { text: 'Prices' }),
+    el('div', { class: 'buttons' }, revertButton('Revert all prices', [['shops', 'prices']], () => render(root))),
+    el('table', { class: 'grid-table' },
+      el('tr', {}, el('th', { text: 'Equipment' }), el('th', { text: 'Price (G)' })),
+      ...Object.entries(D.EQUIPMENT).map(([k, label]) => el('tr', {},
+        el('td', { text: label + (D.SELLABLE.includes(k) ? '' : ' (not sold in shops)') }),
+        el('td', {}, numField(['shops', 'prices', k], { max: 65535, width: '6em' }))))));
+}

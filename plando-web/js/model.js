@@ -1,0 +1,346 @@
+// Editor state: the plando being edited, plus the default and original-game
+// values used for "revert" buttons.
+
+import * as D from './data.js';
+import { clone, eq, base32Decode, base32Encode } from './util.js';
+import { encodedMapSize } from './mapencode.js';
+
+export const state = {
+  vanilla: null,   // the original game, as a plando file
+  defaults: null,  // the randomizer's defaults (original game + remake values)
+  plando: null,    // what is being edited
+  under: {},       // editor only: overworld tile under each placed location
+};
+
+const listeners = [];
+export const onChange = fn => listeners.push(fn);
+
+let saveTimer = null;
+export function changed(what) {
+  listeners.forEach(fn => fn(what));
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 400);
+}
+
+export function get(obj, path) {
+  return path.reduce((o, k) => (o === undefined || o === null ? undefined : o[k]), obj);
+}
+export function set(obj, path, value) {
+  const last = path[path.length - 1];
+  const parent = path.slice(0, -1).reduce((o, k) => o[k], obj);
+  parent[last] = value;
+}
+
+/* ---- flags ---- */
+
+export function allFlagDefs() {
+  return D.FLAG_GROUPS.flatMap(([, defs]) => defs);
+}
+
+/** Keeps only the flags that work in plando mode */
+export function sanitizeFlags(str) {
+  const src = base32Decode(str || D.DEFAULT_FLAGS);
+  const out = new Uint8Array(25);
+  for (const f of allFlagDefs()) {
+    const bits = f.bits || 2;
+    const mask = ((1 << bits) - 1) << f.shift;
+    let v = (src[f.byte] & mask) >> f.shift;
+    if (!f.options && bits === 2 && v !== 1) v = 0;      // "maybe" is random
+    if (f.options && !(v in f.options)) v = 0;            // random values
+    out[f.byte] |= v << f.shift;
+  }
+  return base32Encode(out);
+}
+
+export function getFlag(f) {
+  const bytes = base32Decode(state.plando.flags);
+  const bits = f.bits || 2;
+  return (bytes[f.byte] >> f.shift) & ((1 << bits) - 1);
+}
+
+export function setFlag(f, value) {
+  const bytes = base32Decode(state.plando.flags);
+  const bits = f.bits || 2;
+  const mask = ((1 << bits) - 1) << f.shift;
+  bytes[f.byte] = (bytes[f.byte] & ~mask) | ((value << f.shift) & mask);
+  state.plando.flags = base32Encode(bytes);
+}
+
+export const flagByName = name => allFlagDefs().find(f => f.name === name);
+export const openCharlock = () => getFlag(flagByName('Open Charlock')) === 1;
+
+/* ---- loading ---- */
+
+export function init(vanillaPlando) {
+  const v = clone(vanillaPlando);
+  delete v.flags;
+  state.vanilla = v;
+  const d = clone(v);
+  D.applyRandomizerDefaults(d);
+  d.name = 'My Plando';
+  d.flags = sanitizeFlags(D.DEFAULT_FLAGS);
+  state.defaults = d;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem('plando.editor') || 'null');
+    if (saved && saved.plando) {
+      state.plando = complete(saved.plando);
+      state.under = saved.under || {};
+      return;
+    }
+  } catch (e) {
+    console.warn('Could not restore the saved plando', e);
+  }
+  reset();
+}
+
+/** Starts over with the default settings */
+export function reset() {
+  state.plando = clone(state.defaults);
+  state.under = {};
+  changed('all');
+}
+
+export function save() {
+  try {
+    localStorage.setItem('plando.editor', JSON.stringify({ plando: state.plando, under: state.under }));
+  } catch (e) {
+    console.warn('Could not save the plando', e);
+  }
+}
+
+/**
+ * Fills in everything a plando file left out. Missing values mean "as in the
+ * original game" (that is what dwplando does), so they come from the original
+ * game rather than the randomizer's defaults.
+ */
+export function complete(file) {
+  checkShape(file);
+  const p = clone(state.vanilla);
+  p.name = typeof file.name === 'string' ? file.name : 'Plando';
+  p.flags = sanitizeFlags(typeof file.flags === 'string' ? file.flags : D.DEFAULT_FLAGS);
+  if (file.seed !== undefined) p.seed = file.seed;
+
+  if (file.world) {
+    const w = file.world;
+    p.world.tiles = w.tiles.slice();
+    p.world.locations = clone(w.locations);
+    const cl = w.locations.charlock;
+    if (w.charlock_structure) {
+      stampCharlock(p.world.tiles, cl.x, cl.y);
+    }
+    p.world.charlock_structure = false;
+    p.world.rainbow_drop = w.rainbow_drop || { x: cl.x + 3, y: cl.y };
+    p.world.rainbow_bridge = w.rainbow_bridge || { x: cl.x + 2, y: cl.y };
+    p.world.return_point = w.return_point || defaultReturnPoint(p.world.tiles, w.locations.tantegel);
+    p.world.search_spot = w.search_spot || { x: 83, y: 113 };
+  }
+  if (file.treasures) {
+    if (file.treasures.chests) p.treasures.chests = clone(file.treasures.chests);
+    const s = file.treasures.search || {};
+    for (const k of Object.keys(D.SEARCH_SPOTS)) p.treasures.search[k] = s[k] || 'none';
+  }
+  if (file.player) {
+    const f = file.player;
+    if (f.base_stats) p.player.base_stats = clone(f.base_stats);
+    if (f.stat_gains) p.player.stat_gains = clone(f.stat_gains);
+    if (f.xp) p.player.xp = clone(f.xp);
+    if (f.spells) for (const k of Object.keys(D.SPELLS)) p.player.spells[k] = f.spells[k] || 0;
+    if (f.spell_costs) Object.assign(p.player.spell_costs, f.spell_costs);
+  }
+  if (file.shops) {
+    if (file.shops.weapon_shops) Object.assign(p.shops.weapon_shops, clone(file.shops.weapon_shops));
+    if (file.shops.prices) Object.assign(p.shops.prices, file.shops.prices);
+  }
+  for (const [k, e] of Object.entries(file.enemies || {})) {
+    if (!p.enemies[k]) continue;
+    const t = p.enemies[k];
+    for (const [f, v] of Object.entries(e)) {
+      if (f === 'spell1' || f === 'spell2') Object.assign(t[f], v);
+      else t[f] = v;
+    }
+  }
+  if (file.fixed_encounters) Object.assign(p.fixed_encounters, file.fixed_encounters);
+  if (file.encounters) {
+    const e = file.encounters;
+    if (e.zones) e.zones.forEach((z, i) => { if (z) p.encounters.zones[i] = clone(z); });
+    if (e.overworld) p.encounters.overworld = clone(e.overworld);
+    if (e.dungeons) Object.assign(p.encounters.dungeons, e.dungeons);
+  }
+  return p;
+}
+
+/** Throws an Error with a readable message if a plando file can't be edited */
+function checkShape(f) {
+  const fail = msg => { throw new Error(msg); };
+  const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const isPoint = v => v && typeof v === 'object' && isInt(v.x, 0, 119) && isInt(v.y, 0, 119);
+  if (!f || typeof f !== 'object' || Array.isArray(f)) fail('it is not a plando file.');
+  if (f.format !== undefined && f.format !== 'dwr-plando') fail('it is not a plando file ("format" is wrong).');
+  if (f.version > 1) fail('it was made for a newer version of the plandomizer.');
+  if (f.world) {
+    const w = f.world;
+    if (!Array.isArray(w.tiles) || w.tiles.length !== 120 || !w.tiles.every(r => typeof r === 'string'
+        && r.length === 120 && [...r].every(c => D.TILE_CHARS.includes(c))))
+      fail('the world map tiles are not valid (120 rows of 120 tile characters).');
+    if (!w.locations || typeof w.locations !== 'object') fail('the world has no locations.');
+    for (const l of D.LOCATIONS) {
+      const v = w.locations[l.key];
+      if (!(isPoint(v) || (l.kind === 'cave' && v in D.INSIDE))) fail(`the location of ${l.label} is missing or invalid.`);
+    }
+    for (const k of ['rainbow_drop', 'rainbow_bridge', 'return_point', 'search_spot'])
+      if (w[k] !== undefined && !isPoint(w[k])) fail(`the world's "${k}" is invalid.`);
+  }
+  if (f.treasures && f.treasures.chests !== undefined) {
+    if (!Array.isArray(f.treasures.chests) || !f.treasures.chests.every(c => c && D.MAP_LABELS[c.map]
+        && isInt(c.x, 0, 255) && isInt(c.y, 0, 255) && D.ITEMS[c.item]))
+      fail('the treasure chests are not valid.');
+  }
+  const e = f.encounters;
+  if (e && e.zones !== undefined && (!Array.isArray(e.zones) || e.zones.length !== D.ZONE_COUNT))
+    fail('the monster zones are not valid.');
+  if (e && e.overworld !== undefined && !(Array.isArray(e.overworld) && e.overworld.length === 8
+      && e.overworld.every(r => Array.isArray(r) && r.length === 8 && r.every(z => isInt(z, 0, D.OW_ZONE_MAX)))))
+    fail('the overworld monster zones are not valid.');
+  if (f.player) {
+    if (f.player.stat_gains !== undefined && !(Array.isArray(f.player.stat_gains) && f.player.stat_gains.length === 29))
+      fail('the stat gains are not valid.');
+    if (f.player.xp !== undefined && !(Array.isArray(f.player.xp) && f.player.xp.length === 29))
+      fail('the XP table is not valid.');
+  }
+  if (f.shops && f.shops.weapon_shops) {
+    for (const [k, list] of Object.entries(f.shops.weapon_shops))
+      if (!D.SHOPS[k] || !Array.isArray(list) || !list.every(i => D.EQUIPMENT[i])) fail('the weapon shops are not valid.');
+  }
+}
+
+/** Loads a plando file into the editor */
+export function loadFile(file) {
+  state.plando = complete(file);
+  state.under = {};
+  changed('all');
+}
+
+/** The plando file for the current editor contents */
+export function toFile() {
+  const p = clone(state.plando);
+  const out = { format: 'dwr-plando', version: 1, name: p.name, flags: p.flags };
+  if (p.seed !== undefined && p.seed !== '') out.seed = p.seed;
+  for (const k of ['world', 'treasures', 'player', 'shops', 'enemies', 'fixed_encounters', 'encounters'])
+    out[k] = p[k];
+  return out;
+}
+
+/* ---- map helpers ---- */
+
+export function stampCharlock(tiles, cx, cy) {
+  const rows = tiles.map(r => r.split(''));
+  const put = (x, y, c) => { if (x >= 0 && x < 120 && y >= 0 && y < 120) rows[y][x] = c; };
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (i < 0 || j !== 0) put(cx + i, cy + j, 'B');
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) put(cx + i, cy + j, 'W');
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) put(cx + i, cy + j, 'S');
+  put(cx, cy, 'K');
+  rows.forEach((r, y) => { tiles[y] = r.join(''); });
+}
+
+export function defaultReturnPoint(tiles, t) {
+  const at = (x, y) => (x >= 0 && x < 120 && y >= 0 && y < 120 ? tiles[y][x] : 'W');
+  for (const [dx, dy] of [[0, 1], [0, -1], [-1, 0], [1, 0]])
+    if (D.isWalkable(at(t.x + dx, t.y + dy))) return { x: t.x + dx, y: t.y + dy };
+  return { x: t.x, y: t.y + 1 };
+}
+
+export const tileAt = (x, y) => state.plando.world.tiles[y][x];
+export function setTile(x, y, ch) {
+  const rows = state.plando.world.tiles;
+  rows[y] = rows[y].slice(0, x) + ch + rows[y].slice(x + 1);
+}
+
+/** The location at an overworld coordinate, if any */
+export function locationAt(x, y) {
+  const locs = state.plando.world.locations;
+  return D.LOCATIONS.find(l => typeof locs[l.key] === 'object' && locs[l.key].x === x && locs[l.key].y === y);
+}
+
+/* ---- validation ---- */
+
+export function validate() {
+  const p = state.plando;
+  const errors = [], warnings = [];
+  const w = p.world;
+
+  // map
+  const size = encodedMapSize(w.tiles);
+  if (size > D.MAP_ENCODED_LIMIT)
+    errors.push(['map', `The map needs ${size} bytes but the ROM only has room for ${D.MAP_ENCODED_LIMIT}. Simplify it (fewer tile changes along each row).`]);
+  const inside = { inside_tantegel: [], inside_garinham: [] };
+  const seen = {};
+  for (const l of D.LOCATIONS) {
+    const v = w.locations[l.key];
+    if (typeof v === 'string') { inside[v].push(l.label); continue; }
+    const k = v.x + ',' + v.y;
+    if (seen[k]) errors.push(['map', `${l.label} and ${seen[k]} are on the same tile (${k}).`]);
+    seen[k] = l.label;
+  }
+  for (const [k, list] of Object.entries(inside))
+    if (list.length !== 1)
+      errors.push(['map', `Exactly one cave must be ${D.INSIDE[k].toLowerCase()} (currently ${list.length ? list.join(', ') : 'none'}).`]);
+  for (let y = 0; y < 120; y++) for (let x = 0; x < 120; x++)
+    if (D.LANDMARK_CHARS.includes(w.tiles[y][x]) && !seen[x + ',' + y])
+      errors.push(['map', `There is a town/cave/castle tile at (${x}, ${y}) that isn't a location. Paint over it.`]);
+  for (const pt of D.POINTS) {
+    const v = w[pt.key];
+    if (pt.key === 'rainbow_bridge') continue;
+    if (!D.isWalkable(w.tiles[v.y][v.x]) && !D.LANDMARK_CHARS.includes(w.tiles[v.y][v.x]))
+      warnings.push(['map', `The ${pt.label.toLowerCase()} (${v.x}, ${v.y}) can't be walked on.`]);
+  }
+
+  // treasure
+  const chests = p.treasures.chests;
+  if (chests.length > D.MAX_CHESTS) errors.push(['treasure', `There are ${chests.length} chests; the maximum is ${D.MAX_CHESTS}.`]);
+  const coords = {};
+  for (const c of chests) {
+    const k = c.x + ',' + c.y;
+    if (coords[k]) errors.push(['treasure', `Chests in ${D.MAP_LABELS[coords[k]]} and ${D.MAP_LABELS[c.map]} both use coordinates (${k}). The game tracks opened chests by coordinates only.`]);
+    coords[k] = c.map;
+  }
+  if (!openCharlock()) {
+    const all = chests.map(c => c.item).concat(Object.values(p.treasures.search));
+    const missing = D.QUEST_ITEMS.filter(i => !all.includes(i));
+    if (missing.length)
+      warnings.push(['treasure', `No ${missing.map(i => D.ITEMS[i]).join(', ')} placed: the Rainbow Drop can't be made (unless Open Charlock is on).`]);
+  }
+
+  // hero
+  const total = { ...p.player.base_stats };
+  p.player.stat_gains.forEach((g, i) => {
+    for (const s of Object.keys(D.STATS)) {
+      total[s] += g[s];
+      if (total[s] > 255 && total[s] - g[s] <= 255)
+        errors.push(['hero', `${D.STATS[s]} reaches ${total[s]} at level ${i + 2}; the maximum is 255.`]);
+    }
+  });
+  p.player.xp.forEach((v, i) => {
+    if (i && v < p.player.xp[i - 1]) warnings.push(['hero', `Level ${i + 2} needs less XP than level ${i + 1}.`]);
+  });
+  const firstSpell = Math.min(...Object.values(p.player.spells).filter(v => v > 0));
+  if (isFinite(firstSpell)) {
+    let mp = p.player.base_stats.mp;
+    for (let i = 0; i < firstSpell - 1; i++) mp += p.player.stat_gains[i].mp;
+    if (!mp) warnings.push(['hero', `A spell is learned at level ${firstSpell} but the hero has no MP yet.`]);
+  }
+
+  // shops
+  let items = 0;
+  for (const [k, list] of Object.entries(p.shops.weapon_shops)) {
+    items += list.length;
+    if (!list.length) errors.push(['shops', `${D.SHOPS[k]} has no items.`]);
+    if (list.length > D.SHOP_MAX_ITEMS) errors.push(['shops', `${D.SHOPS[k]} has more than ${D.SHOP_MAX_ITEMS} items.`]);
+    if (new Set(list).size !== list.length) errors.push(['shops', `${D.SHOPS[k]} lists an item twice.`]);
+  }
+  if (items > D.SHOP_TOTAL_ITEMS) errors.push(['shops', `The shops have ${items} items in total; the game has room for ${D.SHOP_TOTAL_ITEMS}.`]);
+
+  return { errors, warnings, mapSize: size };
+}
+
+export const isDefault = (path) => eq(get(state.plando, path), get(state.defaults, path));
