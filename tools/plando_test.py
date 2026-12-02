@@ -221,6 +221,52 @@ def main():
             code, out, crc, made = generate(binary, rom, plando, tmp)
             check(f"rejected: {name}", code != 0 and not made, out)
 
+        # treasure guards
+        guarded = copy.deepcopy(base)
+        guarded["treasures"]["chests"][0]["guard"] = "golem"
+        guarded["treasures"]["chests"][3]["guard"] = "red_dragon"
+        guarded["treasures"]["search_guards"] = {"overworld": "slime", "kol": "wyvern"}
+        code, out, crc, made = generate(binary, rom, guarded, tmp)
+        check("treasure guards change the game", code == 0 and crc and crc != full_crc, out)
+        if made:
+            content = made[16:16 + 0xc000] + made[16 + 0x1c000:]
+            t = 0xcd7a
+            spikes = [tuple(content[t + 8 * f + i] for f in range(5)) for i in range(8)]
+            chests = guarded["treasures"]["chests"]
+            # search spots first, then chests (x, y, flag, monster)
+            ok = spikes[3][1:] == (83, 113, 0x80, 0) and spikes[4][1:4] == (9, 6, 0x40) \
+                and spikes[4][4] == 21 and spikes[3][4] == 0 \
+                and spikes[5][1:3] == (chests[0]["x"], chests[0]["y"]) and spikes[5][4] == 24 \
+                and spikes[6][1:3] == (chests[3]["x"], chests[3]["y"]) and spikes[6][4] == 37 \
+                and spikes[7][0] == 0
+            check("the guards are in the fixed encounter table", ok, str(spikes))
+        bad_guards = []
+        p = copy.deepcopy(base)
+        for c in p["treasures"]["chests"][:6]:
+            c["guard"] = "golem"
+        bad_guards.append(("6 treasure guards", p))
+        p = copy.deepcopy(base)
+        p["treasures"]["search_guards"] = {"hauksness": "golem"}
+        bad_guards.append(("a guard on the Hauksness search spot", p))
+        p = copy.deepcopy(base)
+        p["treasures"]["search"]["kol"] = "none"
+        p["treasures"]["search_guards"] = {"kol": "golem"}
+        bad_guards.append(("a guard on an empty search spot", p))
+        p = copy.deepcopy(base)
+        p["treasures"]["chests"][0]["guard"] = "dragonlord_1"
+        bad_guards.append(("the Dragonlord as a guard", p))
+        p = copy.deepcopy(base)
+        p["treasures"]["chests"][0]["guard"] = "dragon"
+        bad_guards.append(("an unknown guard monster", p))
+        for name, plando in bad_guards:
+            code, out, crc, made = generate(binary, rom, plando, tmp)
+            check(f"rejected: {name}", code != 0 and not made, out)
+        p = copy.deepcopy(base)
+        for c in p["treasures"]["chests"][:5]:
+            c["guard"] = "golem"
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("accepted: 5 treasure guards", code == 0 and made, out)
+
         good = [
             ("strength 202 with the Death Necklace", with_stats(base, str=202)),
             ("strength 212 without the Death Necklace", with_stats(base, NO_NECKLACE, str=212)),

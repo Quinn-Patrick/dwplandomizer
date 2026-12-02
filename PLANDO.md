@@ -241,11 +241,12 @@ treasures). It defaults to `(83, 113)` as in the original game.
 "treasures": {
   "chests": [
     {"map": "tantegel_throne_room", "x": 6, "y": 1, "item": "magic_key"},
-    {"map": "kol", "x": 22, "y": 1, "item": "silver_harp"},
+    {"map": "kol", "x": 22, "y": 1, "item": "silver_harp", "guard": "golem"},
     ...
   ],
   "search": {"overworld": "erdricks_token", "kol": "fairy_flute",
-             "hauksness": "erdricks_armor"}
+             "hauksness": "erdricks_armor"},
+  "search_guards": {"overworld": "wyvern"}
 }
 ```
 
@@ -261,6 +262,15 @@ Items: `erdricks_armor`, `herb`, `magic_key`, `torch`, `fairy_water`, `wings`,
 The three **search** spots are found with the SEARCH command: the overworld
 spot (`world.search_spot`), Kol `(9, 6)` and Hauksness `(18, 12)`. Each takes an
 item or `"none"`.
+
+**Treasure guards.** A chest's optional `guard`, and `search_guards` for the
+overworld and Kol search spots, name a monster that is fought when the hero
+steps onto that spot, like the Golem or the Green Dragon. Running away moves the
+hero back a step; once beaten, it doesn't come back. There can be up to 5
+guards in all (the spare entries of the game's fixed encounter table, which the
+"Treasure Guards" flag uses). Any monster from `slime` to `red_dragon` can be a
+guard. Only spots with an item can be guarded, and not the Hauksness search
+spot: it already has a fixed encounter (see `fixed_encounters`).
 
 **Chest locations.** Chests can be anywhere the original game has a chest or
 anywhere "Random Chest Locations" can put one. If any chest is somewhere the
@@ -499,7 +509,7 @@ Random Spells, Random Weapon Shops, Random Prices, Random XP Requirements, Heal/
 Hurt Before More, Random Attack Patterns, Random Zones, Random
 Enemy Stats, Random Enemy Drops, Consistent Stats, No Hurtmore, Big Swamp,
 Rotate Dungeons, No Armor in Charlock, map size, Fast XP, Very Fast XP, Summer
-Sale, Treasure Guards, Random Music, Only Healmore, Shuffle Inn Prices, Shuffle
+Sale, Treasure Guards (choose them in `treasures` instead), Random Music, Only Healmore, Shuffle Inn Prices, Shuffle
 Key Prices, Shuffle Vendors, Random Flute Music, Disguised Dragonlord, Level 1
 Radiant, Max Keys, Random Princess Location, Level 1 Repel, Normalized XP/Gold,
 Max Herbs, Random Spell Costs, Random Town Entrances.

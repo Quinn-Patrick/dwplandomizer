@@ -472,10 +472,11 @@ static void parse_world(pctx *c, const json_value *world)
 
 static void parse_treasures(pctx *c, const json_value *t)
 {
-    static const char *const keys[] = { "chests", "search" };
-    static const char *const chest_keys[] = { "map", "x", "y", "item" };
+    static const char *const keys[] = { "chests", "search", "search_guards" };
+    static const char *const chest_keys[] = { "map", "x", "y", "item", "guard" };
     dw_plando *p = c->p;
-    const json_value *chests, *chest, *search;
+    const json_value *chests, *chest, *search, *v;
+    int guard, guards = 0;
     dw_chest *dc;
     size_t i, j;
     int map, x, y, item;
@@ -484,7 +485,7 @@ static void parse_treasures(pctx *c, const json_value *t)
 
     if (!expect_type(c, t, JSON_OBJECT, "\"treasures\""))
         return;
-    check_keys(c, t, "\"treasures\"", keys, 2);
+    check_keys(c, t, "\"treasures\"", keys, 3);
     p->has_treasures = TRUE;
 
     chests = json_get(t, "chests");
@@ -498,7 +499,7 @@ static void parse_treasures(pctx *c, const json_value *t)
                 snprintf(what, sizeof(what), "chest #%d", (int)i + 1);
                 if (!expect_type(c, chest, JSON_OBJECT, what))
                     continue;
-                check_keys(c, chest, what, chest_keys, 4);
+                check_keys(c, chest, what, chest_keys, 5);
                 ok = get_name(c, json_get(chest, "map"), "chest map",
                         map_names, MAP_NAME_COUNT, &map);
                 ok = get_int(c, json_get(chest, "x"), "chest x", 0, 255, &x)
@@ -507,6 +508,13 @@ static void parse_treasures(pctx *c, const json_value *t)
                         && ok;
                 ok = get_name(c, json_get(chest, "item"), "chest item",
                         item_names, ITEM_NAME_COUNT, &item) && ok;
+                guard = PLANDO_UNSET;
+                if ((v = json_get(chest, "guard"))) {
+                    snprintf(what, sizeof(what), "chest #%d guard", (int)i + 1);
+                    ok = get_name(c, v, what, enemy_names, RED_DRAGON + 1,
+                            &guard) && ok;
+                    guards++;
+                }
                 if (!ok)
                     continue;
                 if (item == 0) {
@@ -525,6 +533,7 @@ static void parse_treasures(pctx *c, const json_value *t)
                 dc->x = x;
                 dc->y = y;
                 dc->item = item;
+                p->chest_guard[p->chest_count - 1] = guard;
             }
         }
         /* The game tracks opened chests by their x/y coordinates only, so two
@@ -558,6 +567,30 @@ static void parse_treasures(pctx *c, const json_value *t)
             }
         }
     }
+
+    /* monsters fought when stepping on a search spot (not Hauksness's,
+     * which has its own fixed encounter) */
+    search = json_get(t, "search_guards");
+    if (search && expect_type(c, search, JSON_OBJECT,
+                "treasures \"search_guards\"")) {
+        if (json_get(search, "hauksness"))
+            perr(c, json_get(search, "hauksness"), "the Hauksness search spot "
+                    "can't have a guard: it already has a fixed encounter "
+                    "(see \"fixed_encounters\")");
+        check_keys(c, search, "treasures \"search_guards\"", search_names, 3);
+        for (i=0; i < 2; i++) {
+            if (!(v = json_get(search, search_names[i])))
+                continue;
+            snprintf(what, sizeof(what), "search guard \"%s\"",
+                    search_names[i]);
+            if (get_name(c, v, what, enemy_names, RED_DRAGON + 1, &guard))
+                p->search_guard[i] = guard;
+            guards++;
+        }
+    }
+    if (guards > PLANDO_MAX_GUARDS)
+        perr(c, t, "there can be at most %d treasure guards (found %d)",
+                PLANDO_MAX_GUARDS, guards);
 }
 
 static void parse_spell(pctx *c, const json_value *v, int which, int *fields)
@@ -1037,6 +1070,10 @@ dw_plando *plando_parse(const char *text)
             p->enemy[i][j] = PLANDO_UNSET;
     for (i=0; i < 3; i++)
         p->spikes[i] = PLANDO_UNSET;
+    for (i=0; i < PLANDO_MAX_CHESTS; i++)
+        p->chest_guard[i] = PLANDO_UNSET;
+    for (i=0; i < 2; i++)
+        p->search_guard[i] = PLANDO_UNSET;
     for (i=0; i < 10; i++)
         p->spell_cost[i] = PLANDO_UNSET;
     for (i=0; i < PLANDO_EQUIPMENT_COUNT; i++)
@@ -1406,6 +1443,47 @@ void plando_apply_spikes(dw_rom *rom)
         if (rom->plando->spikes[i] != PLANDO_UNSET)
             rom->spike_table->monster[i] = rom->plando->spikes[i];
     }
+}
+
+static void add_guard(dw_rom *rom, size_t *entry, int map, int x, int y,
+        int monster)
+{
+    dwr_spike_table *spike = rom->spike_table;
+
+    spike->map[*entry] = map;
+    spike->x[*entry] = x;
+    spike->y[*entry] = y;
+    spike->monster[*entry] = monster;
+    (*entry)++;
+}
+
+/* Treasure guards: monsters fought when stepping on a chest or search spot,
+ * using the fixed encounter table entries that the "Treasure Guards" flag
+ * uses (see treasure_guards() in dwr.c) */
+BOOL plando_apply_guards(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+    dwr_search_table *search = rom->search_table;
+    size_t i, entry = 3;  /* the first 3 are the game's fixed encounters */
+
+    for (i=0; i < 2; i++) {
+        if (p->search_guard[i] == PLANDO_UNSET)
+            continue;
+        if (!search->item[i]) {
+            fprintf(stderr, "Plando error: the %s search spot has a guard but "
+                    "nothing to find there. Only search spots with an item "
+                    "can be guarded.\n", search_names[i]);
+            return FALSE;
+        }
+        add_guard(rom, &entry, search->map[i], search->x[i], search->y[i],
+                p->search_guard[i]);
+    }
+    for (i=0; i < p->chest_count; i++) {
+        if (p->chest_guard[i] != PLANDO_UNSET)
+            add_guard(rom, &entry, p->chests[i].map, p->chests[i].x,
+                    p->chests[i].y, p->chest_guard[i]);
+    }
+    return TRUE;
 }
 
 void plando_apply_encounters(dw_rom *rom)

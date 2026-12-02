@@ -156,3 +156,6 @@ select.small { font-size: 12px; }
 }
 /* keep columns lined up: hidden revert buttons still take up space */
 .field > button.revert.hidden { display: inline-block !important; visibility: hidden; }
+.guard-select.guarded { background: #f8d7da; color: #222; }
+@media (prefers-color-scheme: dark) { .guard-select.guarded { background: #5a2a2e; color: var(--text); } }
+.guard-select:disabled { opacity: 0.45; }

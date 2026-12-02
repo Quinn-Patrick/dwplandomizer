@@ -4191,6 +4191,8 @@ BOOL apply_stuff_to_rom(dw_rom *rom)
          * randomized. Anything the file leaves out stays as in the original
          * game. */
         plando_apply_spikes(rom);
+        if (!plando_apply_guards(rom))
+            return FALSE;
         plando_apply_encounters(rom);
         if (!plando_apply_shops(rom))
             return FALSE;

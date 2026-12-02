@@ -111,6 +111,10 @@ export const ITEMS = {
 };
 export const QUEST_ITEMS = ['silver_harp', 'staff_of_rain', 'stones_of_sunlight', 'erdricks_token'];
 export const SEARCH_SPOTS = { overworld: 'Overworld search spot', kol: 'Kol (9, 6)', hauksness: 'Hauksness (18, 12)' };
+// Treasure guards use the 5 spare entries of the fixed encounter table.
+// Hauksness's search spot already has a fixed encounter.
+export const MAX_GUARDS = 5;
+export const GUARDED_SEARCH_SPOTS = ['overworld', 'kol'];
 
 export const ENEMIES = {
   slime: 'Slime', red_slime: 'Red Slime', drakee: 'Drakee', ghost: 'Ghost', magician: 'Magician',

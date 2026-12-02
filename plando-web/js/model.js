@@ -78,6 +78,7 @@ export function init(vanillaPlando) {
   const v = clone(vanillaPlando);
   delete v.flags;
   v.stairs = clone(ST.VANILLA_STAIRS);
+  v.treasures.search_guards = {};
   state.vanilla = v;
   const d = clone(v);
   D.applyRandomizerDefaults(d);
@@ -143,6 +144,7 @@ export function complete(file) {
     if (file.treasures.chests) p.treasures.chests = clone(file.treasures.chests);
     const s = file.treasures.search || {};
     for (const k of Object.keys(D.SEARCH_SPOTS)) p.treasures.search[k] = s[k] || 'none';
+    p.treasures.search_guards = clone(file.treasures.search_guards || {});
   }
   if (file.player) {
     const f = file.player;
@@ -206,6 +208,16 @@ function checkShape(f) {
     if (!Array.isArray(f.treasures.chests) || !f.treasures.chests.every(c => c && D.MAP_LABELS[c.map]
         && isInt(c.x, 0, 255) && isInt(c.y, 0, 255) && D.ITEMS[c.item]))
       fail('the treasure chests are not valid.');
+    if (!f.treasures.chests.every(c => c.guard === undefined || D.ZONE_ENEMY_KEYS.includes(c.guard)))
+      fail('a chest has an unknown guard monster.');
+  }
+  const sg = f.treasures && f.treasures.search_guards;
+  if (sg !== undefined) {
+    if (!sg || typeof sg !== 'object' || Array.isArray(sg)) fail('the search spot guards are not valid.');
+    for (const [k, v] of Object.entries(sg)) {
+      if (k === 'hauksness') fail("the Hauksness search spot can't have a guard (it has its own fixed encounter).");
+      if (!D.GUARDED_SEARCH_SPOTS.includes(k) || !D.ZONE_ENEMY_KEYS.includes(v)) fail('the search spot guards are not valid.');
+    }
   }
   const e = f.encounters;
   if (e && e.zones !== undefined && (!Array.isArray(e.zones) || e.zones.length !== D.ZONE_COUNT))
@@ -243,8 +255,15 @@ export function toFile() {
   if (p.seed !== undefined && p.seed !== '') out.seed = p.seed;
   for (const k of ['world', 'treasures', 'player', 'shops', 'enemies', 'fixed_encounters', 'encounters'])
     out[k] = p[k];
+  if (!Object.keys(out.treasures.search_guards || {}).length) delete out.treasures.search_guards;
   if (stairShuffle()) out.stairs = ST.filePairs(p.stairs, shortCharlock());
   return out;
+}
+
+/** How many chests and search spots have a guard */
+export function guardCount() {
+  const t = state.plando.treasures;
+  return t.chests.filter(c => c.guard).length + Object.keys(t.search_guards || {}).length;
 }
 
 /** Where the stairs lead and what can be reached (see stairs.js) */
@@ -346,6 +365,11 @@ export function validate() {
     if (coords[k]) errors.push(['treasure', `Chests in ${D.MAP_LABELS[coords[k]]} and ${D.MAP_LABELS[c.map]} both use coordinates (${k}). The game tracks opened chests by coordinates only.`]);
     coords[k] = c.map;
   }
+  const guards = guardCount();
+  if (guards > D.MAX_GUARDS) errors.push(['treasure', `There are ${guards} treasure guards; the maximum is ${D.MAX_GUARDS}.`]);
+  for (const [k, g] of Object.entries(p.treasures.search_guards || {}))
+    if (p.treasures.search[k] === 'none')
+      errors.push(['treasure', `The ${D.SEARCH_SPOTS[k]} has a guard (${D.ENEMIES[g]}) but nothing to find. Only spots with an item can be guarded.`]);
   if (!openCharlock()) {
     const all = chests.map(c => c.item).concat(Object.values(p.treasures.search));
     const missing = D.QUEST_ITEMS.filter(i => !all.includes(i));

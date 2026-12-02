@@ -24,6 +24,7 @@
 #define PLANDO_DUNGEON_ZONES   16
 #define PLANDO_UNSET           (-1)
 #define PLANDO_MAX_STAIRS      40  /* staircase pairs */
+#define PLANDO_MAX_GUARDS      5   /* spare entries in the fixed encounter table */
 
 /** Overworld landmarks that the plando file places */
 typedef enum {
@@ -102,6 +103,8 @@ typedef struct dw_plando {
     dw_chest chests[PLANDO_MAX_CHESTS];
     size_t chest_count;
     uint8_t search_items[3];                /* overworld, kol, hauksness */
+    int chest_guard[PLANDO_MAX_CHESTS];     /* enemy, or PLANDO_UNSET */
+    int search_guard[2];                    /* overworld, kol */
 
     /* enemies: PLANDO_UNSET means "leave as is" */
     int enemy[PLANDO_ENEMY_COUNT][PE_FIELD_COUNT];
@@ -160,6 +163,7 @@ void plando_sanitize_flags(dw_rom *rom);
 BOOL plando_apply_treasures(dw_rom *rom);
 BOOL plando_apply_world(dw_rom *rom);
 void plando_apply_spikes(dw_rom *rom);
+BOOL plando_apply_guards(dw_rom *rom);
 void plando_apply_encounters(dw_rom *rom);
 BOOL plando_apply_shops(dw_rom *rom);
 BOOL plando_apply_player(dw_rom *rom);
