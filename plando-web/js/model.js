@@ -5,6 +5,8 @@ import * as D from './data.js';
 import { clone, eq, base32Decode, base32Encode } from './util.js';
 import { encodedMapSize } from './mapencode.js';
 import * as ST from './stairs.js';
+import * as NL from './npclogic.js';
+import { checkText } from './text.js';
 
 export const state = {
   vanilla: null,   // the original game, as a plando file
@@ -79,6 +81,7 @@ export function init(vanillaPlando) {
   delete v.flags;
   v.stairs = clone(ST.VANILLA_STAIRS);
   v.treasures.search_guards = {};
+  v.npcs = { vendors: {}, dragonlord: null, dialog: {} };
   state.vanilla = v;
   const d = clone(v);
   D.applyRandomizerDefaults(d);
@@ -174,6 +177,15 @@ export function complete(file) {
     bytes[2] = (bytes[2] & ~0x0c) | 0x04;
     p.flags = base32Encode(bytes);
   }
+  p.npcs = { vendors: {}, dragonlord: null, dialog: {} };
+  if (file.npcs) {
+    const n = file.npcs;
+    p.npcs.vendors = clone(n.vendors || {});
+    // only the ones that differ from the original game
+    for (const [k, v] of Object.entries(p.npcs.vendors)) if (NL.VANILLA_SELLER[v] === k) delete p.npcs.vendors[k];
+    p.npcs.dragonlord = n.dragonlord && n.dragonlord !== NL.VANILLA_DRAGONLORD ? n.dragonlord : null;
+    p.npcs.dialog = clone(n.dialog || {});
+  }
   if (file.encounters) {
     const e = file.encounters;
     if (e.zones) e.zones.forEach((z, i) => { if (z) p.encounters.zones[i] = clone(z); });
@@ -231,6 +243,19 @@ function checkShape(f) {
     if (f.player.xp !== undefined && !(Array.isArray(f.player.xp) && f.player.xp.length === 29))
       fail('the XP table is not valid.');
   }
+  if (f.npcs !== undefined) {
+    const n = f.npcs;
+    const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+    if (!isObj(n)) fail('the NPCs are not valid.');
+    if (n.vendors !== undefined && !(isObj(n.vendors) && Object.entries(n.vendors).every(([k, v]) =>
+        NL.SELLERS.includes(k) && NL.ROLE_BY_KEY[v])))
+      fail('the vendors are not valid.');
+    if (n.dragonlord !== undefined && n.dragonlord !== null && !NL.NPC_BY_KEY[n.dragonlord])
+      fail(`there is no NPC "${n.dragonlord}" to be the Dragonlord.`);
+    if (n.dialog !== undefined && !(isObj(n.dialog) && Object.entries(n.dialog).every(([k, v]) =>
+        /^[0-9]+$/.test(k) && Number(k) < NL.DIALOG.length && typeof v === 'string')))
+      fail('the dialog is not valid.');
+  }
   if (f.stairs !== undefined) {
     const problem = ST.pairingProblem(f.stairs);
     if (problem) fail(`the stairs are not valid: ${problem}.`);
@@ -257,6 +282,13 @@ export function toFile() {
     out[k] = p[k];
   if (!Object.keys(out.treasures.search_guards || {}).length) delete out.treasures.search_guards;
   if (stairShuffle()) out.stairs = ST.filePairs(p.stairs, shortCharlock());
+  const n = p.npcs;
+  if (Object.keys(n.vendors).length || n.dragonlord || Object.keys(n.dialog).length) {
+    out.npcs = {};
+    if (Object.keys(n.vendors).length) out.npcs.vendors = n.vendors;
+    if (n.dragonlord) out.npcs.dragonlord = n.dragonlord;
+    if (Object.keys(n.dialog).length) out.npcs.dialog = n.dialog;
+  }
   return out;
 }
 
@@ -264,6 +296,17 @@ export function toFile() {
 export function guardCount() {
   const t = state.plando.treasures;
   return t.chests.filter(c => c.guard).length + Object.keys(t.search_guards || {}).length;
+}
+
+/** The flags that change what NPCs do */
+export function npcFlags() {
+  return { open: openCharlock(), noKeys: getFlag(flagByName("Don't Require Magic Keys")) === 1,
+    radishFinish: getFlag(flagByName('Radish Finish')) === 1 };
+}
+
+/** Every NPC with the plando's vendors and Dragonlord (see npclogic.js) */
+export function npcs() {
+  return NL.resolve(state.plando.npcs, npcFlags());
 }
 
 /** Where the stairs lead and what can be reached (see stairs.js) */
@@ -415,6 +458,31 @@ export function validate() {
     let mp = p.player.base_stats.mp;
     for (let i = 0; i < firstSpell - 1; i++) mp += p.player.stat_gains[i].mp;
     if (!mp) warnings.push(['hero', `A spell is learned at level ${firstSpell} but the hero has no MP yet.`]);
+  }
+
+  // NPCs
+  const np = p.npcs;
+  const assign = NL.vendorAssignment(np);
+  const sold = {};
+  for (const role of Object.values(assign)) sold[role] = (sold[role] || 0) + 1;
+  for (const r of NL.VENDOR_ROLES)
+    if (sold[r.key] !== 1) errors.push(['npcs', `${r.label} is run by ${sold[r.key] || 0} NPCs; it needs exactly 1.`]);
+  if (np.dragonlord) {
+    const all = npcs();
+    const dl = all.find(r => r.key === np.dragonlord);
+    const why = dl && NL.dragonlordProblem(dl, npcFlags());
+    if (why) errors.push(['npcs', `${NL.npcLabel(dl)} can't be the Dragonlord: ${why}.`]);
+    const seller = Object.entries(assign).find(([k]) => k === np.dragonlord);
+    if (seller) warnings.push(['npcs', `The Dragonlord is disguised as the NPC who runs ${NL.ROLE_BY_KEY[seller[1]].label}, so it won't be in the game.`]);
+  }
+  for (const [k, t] of Object.entries(np.dialog)) {
+    const { bytes, error } = checkText(t);
+    if (error) errors.push(['npcs', `Dialog ${k}: ${error}.`]);
+    else if (bytes > NL.MAX_ENTRY_BYTES) errors.push(['npcs', `Dialog ${k} is ${bytes} bytes; the most is ${NL.MAX_ENTRY_BYTES}.`]);
+  }
+  if (Object.keys(np.dialog).length) {
+    const used = NL.textUsed(np);
+    if (used > NL.TEXT_SPACE) errors.push(['npcs', `The dialog text is ${used - NL.TEXT_SPACE} bytes too long to fit in the ROM (${used} / ${NL.TEXT_SPACE}).`]);
   }
 
   // stairs

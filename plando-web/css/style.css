@@ -167,3 +167,21 @@ select.small { font-size: 12px; }
 .zone-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; border: 1px solid rgba(0,0,0,0.3); vertical-align: middle; }
 .zone-enemies { display: flex; flex-wrap: wrap; gap: 2px 6px; margin-top: 3px; }
 .zone-enemies select { font-size: 12px; }
+.npc-layout { display: flex; gap: 1em; align-items: flex-start; }
+.npc-maps { flex: 1; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; min-width: 0; }
+.npc-map { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 4px; }
+.npc-map-title { font-weight: bold; font-size: 13px; margin-bottom: 3px; }
+.npc-canvas { display: block; image-rendering: pixelated; }
+.npc-panel { width: 430px; flex-shrink: 0; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 8px 10px; }
+.npc-panel h3 { margin: 0 0 4px; }
+.npc-panel textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.npc-panel textarea.modified { background: var(--modified); }
+.npc-row { margin: 6px 0; }
+.npc-row.dl { color: var(--bad); }
+.dialog-entry { margin: 6px 0 10px; }
+.dialog-label { font-size: 13px; margin-bottom: 2px; }
+.bad-text { color: var(--bad); font-size: 12px; }
+.npc-legend { margin-top: 12px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.npc-legend .hint { flex-basis: 100%; }
+@media (max-width: 1100px) { .npc-layout { flex-direction: column; } .npc-panel { width: 100%; position: static; max-height: none; } }
+.npc-legend .pair-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }

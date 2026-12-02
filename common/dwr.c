@@ -2937,8 +2937,11 @@ static void formidable_flute(dw_rom *rom)
  *
  * @param rom The rom struct
  */
-static void npc_shenanigans(dw_rom *rom)
+static BOOL npc_shenanigans(dw_rom *rom)
 {
+    uint8_t npc_area[136]; /* the area of each NPC (index of NPCData) */
+    int plando_dragonlord = -1;
+    char npc_name[40];
     const uint16_t NPCPointerTableStart = 0x1734;
     uint8_t chosen_NPC, u = 0;
     uint8_t swappable_check;
@@ -2982,6 +2985,7 @@ static void npc_shenanigans(dw_rom *rom)
             NPCData[k][3] = 0xc0; // Most common occurence. Will be adjusted manually below
             NPCData[k][4] = i;
             NPCData[k][5] = k;
+            npc_area[k] = i / 2;
 
             if(i >= 0x16)
                 NPCData[k][3] = 0x00; // Post-win NPCs
@@ -3041,6 +3045,11 @@ static void npc_shenanigans(dw_rom *rom)
         NPCData[20][4] = 0x05;
     }
 
+    if (rom->plando && !plando_apply_npcs(rom, NPCData,
+                npc_area, sizeof(NPCData) / (6*sizeof(uint8_t)),
+                &plando_dragonlord))
+        return FALSE;
+
     j = 0;
     if(SHUFFLE_VENDORS(rom))
     {
@@ -3073,7 +3082,20 @@ static void npc_shenanigans(dw_rom *rom)
         else
             swappable_check = 0x80;
 
-        do
+        if (plando_dragonlord >= 0) {
+            /* the plando's choice, with the same rules as the randomizer */
+            chosen_NPC = plando_dragonlord;
+            if (!(NPCData[chosen_NPC][3] & swappable_check)
+                    || NPCData[chosen_NPC][4] == 0xff) {
+                plando_npc_name(npc_area, chosen_NPC, npc_name,
+                        sizeof(npc_name));
+                fprintf(stderr, "Plando error: npcs \"dragonlord\": %s can't "
+                        "be the Dragonlord%s.\n", npc_name,
+                        (NPCData[chosen_NPC][3] & 0x40) ? " unless Open "
+                        "Charlock is on" : "");
+                return FALSE;
+            }
+        } else do
         {
             chosen_NPC = mt_rand(0, sizeof(NPCData) / (6*sizeof(uint8_t)) - 1);
         } while(!(NPCData[chosen_NPC][3] & swappable_check));
@@ -3260,6 +3282,7 @@ static void npc_shenanigans(dw_rom *rom)
             set_text(rom, 0xb8c8, "`Well, that was unfortunate...'");
         }
     }
+    return TRUE;
 }
 
 /**
@@ -4271,7 +4294,12 @@ BOOL apply_stuff_to_rom(dw_rom *rom)
     no_keys(rom);
     cursed_princess(rom);
     radish_finish(rom);
-    npc_shenanigans(rom);
+    if (plando && plando->has_dragonlord) {
+        /* behaves as if the Disguised Dragonlord flag were on */
+        rom->flags[16] = (rom->flags[16] & ~0x0c) | 0x04;
+    }
+    if (!npc_shenanigans(rom))
+        return FALSE;
     threes_company(rom);
     scared_metal_slimes(rom);
     dragonlord_no_run(rom);
@@ -4320,6 +4348,9 @@ BOOL apply_stuff_to_rom(dw_rom *rom)
     forfeit_trigger(rom);
     stat_build_choices(rom);
     not_sharing_the_world(rom);
+    /* after everything else that changes text */
+    if (plando && !plando_apply_dialog(rom))
+        return FALSE;
     return TRUE;
 }
 

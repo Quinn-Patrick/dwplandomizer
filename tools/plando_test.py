@@ -248,6 +248,73 @@ def main():
         else:
             check("Dragonlord Can't Run keeps Scared Metal Slimes", False, out)
 
+        # NPCs
+        def rom_content(made):
+            return made[16:16 + 0xc000] + made[16 + 0x1c000:]
+
+        def rom_npcs(content):
+            """{area: [(x, y, ctrl)]} from the NPC tables"""
+            out = {}
+            for i in range(24):
+                a = content[0x1734 + 2 * i] | content[0x1735 + 2 * i] << 8
+                a -= 0x8000
+                while content[a] != 0xff:
+                    out.setdefault(i % 12, []).append((content[a] & 31, content[a + 1] & 31, content[a + 2]))
+                    a += 3
+            return out
+
+        def rom_dialog(content, n):
+            b, e = divmod(n, 16)
+            a = content[0x8002 + 2 * b] | content[0x8003 + 2 * b] << 8
+            for _ in range(e):
+                a = content.index(0xfc, a) + 1
+            return content[a:content.index(0xfc, a)]
+
+        base_content = rom_content(full_rom)
+        p = copy.deepcopy(base)
+        p["npcs"] = {"dialog": {"70": "`Hello, {name}.\nIt's 'tis Erdrick's.'{wait}"}}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("changing dialog changes the game", code == 0 and crc and crc != full_crc, out)
+        if made:
+            content = rom_content(made)
+            want = bytes([0x50, 0x2b, 0x0e, 0x15, 0x15, 0x18, 0x48, 0x5f, 0xf8, 0x47, 0xfd, 0x2c, 0x1d, 0x53,
+                          0x1c, 0x5f, 0x54, 0x1d, 0x12, 0x1c, 0x5f, 0x28, 0x1b, 0x0d, 0x1b, 0x12, 0x0c, 0x14,
+                          0x53, 0x1c, 0x52, 0xfb])
+            check("the dialog is in the ROM", rom_dialog(content, 70) == want, rom_dialog(content, 70).hex())
+            same = all(rom_dialog(content, n) == rom_dialog(base_content, n) for n in range(298) if n != 70)
+            check("the other dialog is unchanged", same)
+        p = copy.deepcopy(base)
+        p["npcs"] = {"vendors": {"kol_13": "cantlin_radishes", "cantlin_14": "kol_weapons"},
+                     "dragonlord": "kol_1"}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("vendors and the Dragonlord can be chosen", code == 0 and made, out)
+        if made:
+            npcs = rom_npcs(rom_content(made))
+            # Kol's weapon seller (22, 12) sells radishes, Cantlin's radish seller (2, 12) weapons
+            check("the vendors moved", (22, 12, 0x45) in npcs[3] and (2, 12, 0x00) in npcs[6],
+                  str(npcs.get(3)) + str(npcs.get(6)))
+            check("the Dragonlord moved", any(n[2] == 0x70 for n in npcs[3])
+                  and not any(n[2] == 0x70 for n in npcs[2]), str(npcs.get(2)))
+        p["npcs"] = {"dragonlord": "tantegel_throne_room_5"}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("accepted: Gwaelin as the Dragonlord", code == 0 and made, out)
+        bad_npcs = [
+            ("a vendor sold twice", {"vendors": {"kol_13": "cantlin_radishes"}}),
+            ("an NPC that isn't a vendor", {"vendors": {"kol_1": "kol_weapons"}}),
+            ("an unknown vendor", {"vendors": {"kol_13": "kol_armor"}}),
+            ("the king as the Dragonlord", {"dragonlord": "tantegel_throne_room_2"}),
+            ("an unknown NPC as the Dragonlord", {"dragonlord": "kol_99"}),
+            ("a character the game doesn't have", {"dialog": {"70": "50% off"}}),
+            ("an unknown text code", {"dialog": {"70": "{hero}"}}),
+            ("a dialog number out of range", {"dialog": {"298": "Hi"}}),
+            ("too much dialog text", {"dialog": {str(n): "x" * 500 for n in range(40)}}),
+        ]
+        for name, npcs in bad_npcs:
+            p = copy.deepcopy(base)
+            p["npcs"] = npcs
+            code, out, crc, made = generate(binary, rom, p, tmp)
+            check(f"rejected: {name}", code != 0 and not made, out)
+
         # treasure guards
         guarded = copy.deepcopy(base)
         guarded["treasures"]["chests"][0]["guard"] = "golem"

@@ -514,6 +514,61 @@ so the hero can always go back the way they came.
 * As with the randomizer's Stair Shuffle, Outside takes the hero back to where
   they last came in from the overworld.
 
+### `npcs`
+
+```json
+"npcs": {
+  "vendors": {"kol_13": "cantlin_radishes", "cantlin_14": "kol_weapons"},
+  "dragonlord": "kol_1",
+  "dialog": {"101": "`Hello, {name}!\nWelcome to Kol.'"}
+}
+```
+
+The web app's NPCs tab edits this section on maps of the towns.
+
+**NPC names** are the NPC's area and its number there, counting the NPC tables
+in the game's order (moving NPCs first): `tantegel_1`, ..., `kol_13`, ... The
+areas are `tantegel`, `tantegel_throne_room`, `charlock_throne_room`, `kol`,
+`brecconary`, `garinham`, `cantlin`, `rimuldar`, `tantegel_basement`,
+`northern_shrine` and `southern_shrine`. The NPCs tab shows each NPC's name.
+
+**`vendors`** does what Shuffle Vendors does: it says which NPC runs which of
+the 17 vendors that flag moves around. Each vendor is named after the NPC who
+runs it in the original game: `kol_weapons`, `brecconary_weapons`,
+`garinham_weapons`, `cantlin_weapons_1`, `cantlin_weapons_2`,
+`cantlin_weapons_3`, `rimuldar_weapons`, `kol_items`, `brecconary_items`,
+`garinham_items`, `cantlin_items_1`, `cantlin_items_2`, `cantlin_keys`,
+`tantegel_keys`, `brecconary_fairy_water`, `cantlin_fairy_water` and
+`cantlin_radishes`. Only the NPCs who run one of those in the original game can
+be listed (NPCs left out keep their own), and every vendor must end up with
+exactly one NPC. A weapon shop keeps its items (`shops.weapon_shops` uses the
+original town's name).
+
+**`dragonlord`** does what Disguised Dragonlord does, with the NPC chosen: that
+NPC starts the final battle, and the Dragonlord in Charlock gives a hint about
+where he is. The ROM then behaves as if the Disguised Dragonlord flag were on.
+The same NPCs as in the randomizer can be chosen (including Gwaelin,
+`tantegel_throne_room_5`); NPCs who give the Staff of Rain or make the Rainbow
+Drop only with Open Charlock.
+
+**`dialog`** replaces the game's dialog text. The keys are dialog numbers:
+`(block - 1) * 16 + entry` for the game's 19 text blocks (0-297). An NPC that
+only talks says dialog `control byte + 47`; one that asks a question says
+`control byte + 47`, then `+ 52` for yes or `+ 57` for no. The text:
+
+* letters, digits, space and `[ ] * > : = . , - ? ! ; ) ( `` ` `` as themselves
+  (`` ` `` opens a quote);
+* `'` is an apostrophe or a closing quote (the right one of the game's three
+  is picked from the letters around it), and `.'` is one character;
+* a line break (`\n`) starts a new line; the game wraps long lines itself;
+* `{name}` (the hero's name), `{wait}` (wait for a button), `{item}`,
+  `{amount}`, `{enemy}`, `{spell}`, `{points}`, and `{xx}` (2 hex digits) for
+  any other byte.
+
+All of the text has to fit in the 15455 bytes the game has for it (each entry
+also takes one byte for its end). The plando's text is written last, so it
+replaces text that flags change (such as the disguised Dragonlord's hint).
+
 ## Flags
 
 Flags use the randomizer's format and flag string. In a plando:
@@ -525,7 +580,8 @@ Hurt Before More, Random Attack Patterns, Random Zones, Random
 Enemy Stats, Random Enemy Drops, Consistent Stats, No Hurtmore, Big Swamp,
 Rotate Dungeons, No Armor in Charlock, map size, Fast XP, Very Fast XP, Summer
 Sale, Treasure Guards (choose them in `treasures` instead), Random Music, Only Healmore, Shuffle Inn Prices, Shuffle
-Key Prices, Shuffle Vendors, Random Flute Music, Disguised Dragonlord, Level 1
+Key Prices, Shuffle Vendors and Disguised Dragonlord (choose them in
+[`npcs`](#npcs) instead), Random Flute Music, Level 1
 Radiant, Max Keys, Random Princess Location, Level 1 Repel, Normalized XP/Gold,
 Max Herbs, Random Spell Costs, Random Town Entrances.
 

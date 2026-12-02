@@ -11,7 +11,7 @@ let selected = null;   // the staircase clicked first (canonical)
 let listOpen = false;
 
 const DUNGEON_COLORS = ['#262626', null, '#8f7d5e', null, null, '#7a4a1e', '#8f7d5e', '#000'];
-const TOWN_COLORS = ['#5a9e4b', '#d8c48a', '#3a6fc4', null, '#4a4a4a', null, '#8f7d5e', null, '#2f6b2f',
+export const TOWN_COLORS = ['#5a9e4b', '#d8c48a', '#3a6fc4', null, '#4a4a4a', null, '#8f7d5e', null, '#2f6b2f',
   '#55704a', '#b0407a', '#7a4a1e', '#4a4a4a', '#4a4a4a', '#a0784a', '#6a5038'];
 const FLOOR = '#8f7d5e';
 const pairColor = i => `hsl(${(i * 137.508) % 360}, 75%, 45%)`;

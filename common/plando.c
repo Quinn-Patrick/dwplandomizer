@@ -1044,12 +1044,236 @@ static void parse_seed(pctx *c, const json_value *v)
     c->p->has_seed = TRUE;
 }
 
+/* ------------------------------------------------------------------------ */
+/* NPCs: vendors, the disguised Dragonlord and dialog text                   */
+/* ------------------------------------------------------------------------ */
+
+/* The areas of the NPC tables, in the order npc_shenanigans() numbers them.
+ * NPCs are named after their area and their number in it ("kol_3"). */
+static const char *const npc_area_names[12] = {
+    "tantegel", "tantegel_throne_room", "charlock_throne_room", "kol",
+    "brecconary", "garinham", "cantlin", "rimuldar", "tantegel_basement",
+    "northern_shrine", "southern_shrine", "tantegel_after"
+};
+
+/* The vendors Shuffle Vendors moves around (dialog control bytes), named
+ * after the NPC who has them in the original game */
+static const struct {
+    uint8_t ctrl;
+    const char *name;
+} vendor_roles[PLANDO_VENDOR_COUNT] = {
+    { 0x00, "kol_weapons" }, { 0x01, "brecconary_weapons" },
+    { 0x02, "garinham_weapons" }, { 0x03, "cantlin_weapons_1" },
+    { 0x04, "cantlin_weapons_2" }, { 0x05, "cantlin_weapons_3" },
+    { 0x06, "rimuldar_weapons" }, { 0x07, "kol_items" },
+    { 0x08, "brecconary_items" }, { 0x09, "garinham_items" },
+    { 0x0a, "cantlin_items_1" }, { 0x0b, "cantlin_items_2" },
+    { 0x0c, "cantlin_keys" }, { 0x0e, "tantegel_keys" },
+    { 0x0f, "brecconary_fairy_water" }, { 0x10, "cantlin_fairy_water" },
+    { 0x45, "cantlin_radishes" }
+};
+
+/* The original Dragonlord */
+#define VANILLA_DRAGONLORD "charlock_throne_room_1"
+
+/* Text: the alphabet's punctuation, and the game's codes with a name */
+static const struct {
+    uint8_t byte;
+    char ch;
+} text_punct[] = {
+    { 0x3e, '[' }, { 0x3f, ']' }, { 0x41, '*' }, { 0x42, '>' }, { 0x44, ':' },
+    { 0x45, '=' }, { 0x47, '.' }, { 0x48, ',' }, { 0x49, '-' }, { 0x4b, '?' },
+    { 0x4c, '!' }, { 0x4d, ';' }, { 0x4e, ')' }, { 0x4f, '(' }, { 0x50, '`' },
+    { 0x5f, ' ' }
+};
+static const struct {
+    uint8_t byte;
+    const char *name;
+} text_tokens[] = {
+    { 0xf8, "name" }, { 0xf7, "item" }, { 0xf5, "amount" }, { 0xf4, "enemy" },
+    { 0xf6, "spell" }, { 0xf0, "points" }, { 0xfb, "wait" }
+};
+
+static BOOL text_is_letter(char ch)
+{
+    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z')
+            || (ch >= 'A' && ch <= 'Z');
+}
+
+/**
+ * Converts dialog text from the plando format (see PLANDO.md and
+ * tools/make_npc_data.py, which must agree) to the game's bytes.
+ *
+ * @return The length, or -1 with an error message in err.
+ */
+static int encode_text(const char *s, uint8_t *out, size_t max, char *err,
+        size_t errsize)
+{
+    size_t i, j, n = 0, len = strlen(s);
+    char prev, next, name[16];
+    const char *end;
+    int b;
+
+    for (i=0; i < len; i++) {
+        if (n >= max) {
+            snprintf(err, errsize, "it is too long");
+            return -1;
+        }
+        if (s[i] == '{') {
+            end = strchr(s + i, '}');
+            if (!end || end - s - i - 1 >= (int)sizeof(name)) {
+                snprintf(err, errsize, "\"{\" without a matching \"}\"");
+                return -1;
+            }
+            memcpy(name, s + i + 1, end - s - i - 1);
+            name[end - s - i - 1] = '\0';
+            b = -1;
+            for (j=0; j < sizeof(text_tokens) / sizeof(text_tokens[0]); j++)
+                if (!strcmp(name, text_tokens[j].name))
+                    b = text_tokens[j].byte;
+            if (b < 0 && strlen(name) == 2
+                    && strspn(name, "0123456789abcdefABCDEF") == 2)
+                sscanf(name, "%2x", &b);
+            if (b < 0 || b == 0xfc) {
+                snprintf(err, errsize, "unknown code {%s}", name);
+                return -1;
+            }
+            out[n++] = b;
+            i = end - s;
+            continue;
+        }
+        if (s[i] == '.' && s[i + 1] == '\'') {
+            out[n++] = 0x52;
+            i++;
+            continue;
+        }
+        if (s[i] == '\'') {
+            prev = i ? s[i - 1] : '\0';
+            next = s[i + 1];
+            if ((text_is_letter(prev) || prev == '}')
+                    && (text_is_letter(next) || next == ' '))
+                out[n++] = 0x53;   /* in a word */
+            else if (!prev || prev == ' ' || prev == '`' || prev == '\n')
+                out[n++] = 0x54;   /* at the start of a word */
+            else
+                out[n++] = 0x40;   /* closing quote */
+            continue;
+        }
+        if (s[i] == '\n') {
+            out[n++] = 0xfd;
+            continue;
+        }
+        if (s[i] >= '0' && s[i] <= '9') {
+            out[n++] = s[i] - '0';
+            continue;
+        }
+        if (s[i] >= 'a' && s[i] <= 'z') {
+            out[n++] = s[i] - 'a' + 10;
+            continue;
+        }
+        if (s[i] >= 'A' && s[i] <= 'Z') {
+            out[n++] = s[i] - 'A' + 36;
+            continue;
+        }
+        b = -1;
+        for (j=0; j < sizeof(text_punct) / sizeof(text_punct[0]); j++)
+            if (s[i] == text_punct[j].ch)
+                b = text_punct[j].byte;
+        if (b < 0) {
+            snprintf(err, errsize, "the game has no '%c' character", s[i]);
+            return -1;
+        }
+        out[n++] = b;
+    }
+    return (int)n;
+}
+
+static void parse_npcs(pctx *c, const json_value *npcs)
+{
+    static const char *const keys[] = { "vendors", "dragonlord", "dialog" };
+    dw_plando *p = c->p;
+    const json_value *v, *item;
+    size_t i, j;
+    int n, len;
+    char *endp, err[96];
+    uint8_t buf[PLANDO_MAX_DIALOG];
+
+    if (!expect_type(c, npcs, JSON_OBJECT, "\"npcs\""))
+        return;
+    check_keys(c, npcs, "\"npcs\"", keys, 3);
+
+    v = json_get(npcs, "vendors");
+    if (v && expect_type(c, v, JSON_OBJECT, "npcs \"vendors\"")) {
+        for (i=0; i < v->count; i++) {
+            if (is_comment_key(v->keys[i]))
+                continue;
+            item = v->items[i];
+            if (p->vendor_count >= PLANDO_VENDOR_COUNT
+                    || strlen(v->keys[i]) >= sizeof(p->vendor_npc[0])) {
+                perr(c, item, "too many vendors (or a name that is too long)");
+                break;
+            }
+            if (!expect_type(c, item, JSON_STRING, "vendor"))
+                continue;
+            for (j=0; j < PLANDO_VENDOR_COUNT; j++)
+                if (!strcmp(item->string, vendor_roles[j].name))
+                    break;
+            if (j == PLANDO_VENDOR_COUNT) {
+                perr(c, item, "\"%s\" is not a vendor. See PLANDO.md for the "
+                        "list.", item->string);
+                continue;
+            }
+            strcpy(p->vendor_npc[p->vendor_count], v->keys[i]);
+            p->vendor_role[p->vendor_count++] = j;
+            p->has_npcs = TRUE;
+        }
+    }
+
+    v = json_get(npcs, "dragonlord");
+    if (v && expect_type(c, v, JSON_STRING, "npcs \"dragonlord\"")) {
+        if (strlen(v->string) >= sizeof(p->dragonlord)) {
+            perr(c, v, "\"%s\" is not an NPC", v->string);
+        } else {
+            strcpy(p->dragonlord, v->string);
+            p->has_dragonlord = strcmp(v->string, VANILLA_DRAGONLORD) != 0;
+            p->has_npcs = TRUE;
+        }
+    }
+
+    v = json_get(npcs, "dialog");
+    if (v && expect_type(c, v, JSON_OBJECT, "npcs \"dialog\"")) {
+        for (i=0; i < v->count; i++) {
+            if (is_comment_key(v->keys[i]))
+                continue;
+            item = v->items[i];
+            n = (int)strtol(v->keys[i], &endp, 10);
+            if (*endp || !*v->keys[i] || n < 0 || n >= PLANDO_DIALOG_COUNT) {
+                perr(c, item, "dialog \"%s\" should be a dialog number from 0 "
+                        "to %d", v->keys[i], PLANDO_DIALOG_COUNT - 1);
+                continue;
+            }
+            if (!expect_type(c, item, JSON_STRING, "dialog text"))
+                continue;
+            len = encode_text(item->string, buf, sizeof(buf), err, sizeof(err));
+            if (len < 0) {
+                perr(c, item, "dialog %d: %s", n, err);
+                continue;
+            }
+            free(p->dialog[n]);
+            p->dialog[n] = malloc(len ? len : 1);
+            memcpy(p->dialog[n], buf, len);
+            p->dialog_len[n] = len;
+            p->has_npcs = TRUE;
+        }
+    }
+}
+
 dw_plando *plando_parse(const char *text)
 {
     static const char *const keys[] = {
         "format", "version", "name", "flags", "seed", "world", "treasures",
         "enemies", "fixed_encounters", "player", "shops", "encounters",
-        "stairs"
+        "stairs", "npcs"
     };
     char err[256];
     json_value *root, *v;
@@ -1131,12 +1355,14 @@ dw_plando *plando_parse(const char *text)
         parse_encounters(&c, v);
     if ((v = json_get(root, "stairs")))
         parse_stairs(&c, v);
+    if ((v = json_get(root, "npcs")))
+        parse_npcs(&c, v);
 
     json_free(root);
     if (c.errors) {
         fprintf(stderr, "The plando file has %d error%s.\n", c.errors,
                 c.errors == 1 ? "" : "s");
-        free(p);
+        plando_free(p);
         return NULL;
     }
     return p;
@@ -1144,6 +1370,12 @@ dw_plando *plando_parse(const char *text)
 
 void plando_free(dw_plando *plando)
 {
+    int i;
+
+    if (!plando)
+        return;
+    for (i=0; i < PLANDO_DIALOG_COUNT; i++)
+        free(plando->dialog[i]);
     free(plando);
 }
 
@@ -1917,4 +2149,166 @@ const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi)
     free(rom->header);
     free(rom);
     return json;
+}
+
+/* ------------------------------------------------------------------------ */
+/* NPCs                                                                      */
+/* ------------------------------------------------------------------------ */
+
+BOOL plando_apply_npcs(dw_rom *rom, uint8_t (*npc)[6], const uint8_t *area,
+        size_t count, int *dragonlord)
+{
+    dw_plando *p = rom->plando;
+    char key[PLANDO_NPC_MAX][32];
+    int area_count[12] = { 0 }, holder[PLANDO_VENDOR_COUNT], role[PLANDO_NPC_MAX];
+    int sellers[PLANDO_VENDOR_COUNT] = { 0 };
+    uint8_t flags[PLANDO_VENDOR_COUNT];
+    size_t i, j, k;
+    BOOL ok = TRUE;
+
+    *dragonlord = -1;
+    if (count > PLANDO_NPC_MAX)
+        count = PLANDO_NPC_MAX;
+    for (k=0; k < count; k++) {
+        snprintf(key[k], sizeof(key[k]), "%s_%d", npc_area_names[area[k]],
+                ++area_count[area[k]]);
+        role[k] = -1;
+    }
+
+    /* who sells what */
+    for (j=0; j < PLANDO_VENDOR_COUNT; j++) {
+        holder[j] = -1;
+        for (k=0; k < count; k++) {
+            if (area[k] < 11 && npc[k][2] == vendor_roles[j].ctrl) {
+                holder[j] = k;
+                role[k] = j;
+                flags[j] = npc[k][3];
+            }
+        }
+    }
+    for (i=0; i < p->vendor_count; i++) {
+        for (k=0; k < count && strcmp(key[k], p->vendor_npc[i]); k++)
+            ;
+        if (k == count || role[k] < 0) {
+            fprintf(stderr, "Plando error: npcs \"vendors\": \"%s\" is not one "
+                    "of the vendors that can be moved. See PLANDO.md for the "
+                    "list.\n", p->vendor_npc[i]);
+            ok = FALSE;
+            continue;
+        }
+        role[k] = p->vendor_role[i];
+    }
+    for (j=0; j < PLANDO_VENDOR_COUNT; j++)
+        if (holder[j] >= 0)
+            sellers[role[holder[j]]]++;
+    for (j=0; j < PLANDO_VENDOR_COUNT; j++) {
+        if (holder[j] >= 0 && sellers[j] != 1) {
+            fprintf(stderr, "Plando error: npcs \"vendors\": \"%s\" is sold by "
+                    "%d NPCs. Each vendor must be used exactly once.\n",
+                    vendor_roles[j].name, sellers[j]);
+            ok = FALSE;
+        }
+    }
+    if (!ok)
+        return FALSE;
+    if (p->vendor_count)
+        printf("Placing the vendors...\n");
+    for (j=0; j < PLANDO_VENDOR_COUNT; j++) {
+        if (holder[j] < 0)
+            continue;
+        k = holder[j];
+        /* the vendor's randomization bits go with it, as with Shuffle Vendors */
+        npc[k][2] = vendor_roles[role[k]].ctrl;
+        npc[k][3] = flags[role[k]];
+    }
+
+    if (p->has_dragonlord) {
+        for (k=0; k < count && strcmp(key[k], p->dragonlord); k++)
+            ;
+        if (k == count) {
+            fprintf(stderr, "Plando error: npcs \"dragonlord\": there is no "
+                    "NPC \"%s\".\n", p->dragonlord);
+            return FALSE;
+        }
+        *dragonlord = (int)k;
+    }
+    return TRUE;
+}
+
+/** The name of an NPC, for messages */
+void plando_npc_name(const uint8_t *area, size_t index, char *buf, size_t size)
+{
+    size_t k;
+    int n = 0;
+
+    for (k=0; k <= index; k++)
+        if (area[k] == area[index])
+            n++;
+    snprintf(buf, size, "%s_%d", npc_area_names[area[index]], n);
+}
+
+/* Where the dialog text is (bank 2): the pointers to its 19 blocks of 16
+ * entries (the last block has 10), then the text */
+#define TEXT_POINTERS 0x8002
+#define TEXT_START    0x8028
+#define TEXT_LIMIT    0xbcbb
+
+BOOL plando_apply_dialog(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+    static uint8_t buf[TEXT_LIMIT - TEXT_START];
+    uint16_t ptrs[19];
+    size_t b, e, a, start, len, n = 0, entry = 0;
+    BOOL edited = FALSE;
+
+    for (e=0; e < PLANDO_DIALOG_COUNT; e++)
+        edited = edited || p->dialog[e];
+    if (!edited)
+        return TRUE;
+
+    printf("Writing the plando's dialog...\n");
+    a = TEXT_START;
+    for (b=0; b < 19; b++) {
+        a = rom->content[TEXT_POINTERS + 2 * b]
+                | rom->content[TEXT_POINTERS + 2 * b + 1] << 8;
+        ptrs[b] = TEXT_START + n;
+        for (e=0; e < (b < 18 ? 16 : 10); e++, entry++) {
+            start = a;
+            while (a < TEXT_LIMIT && rom->content[a] != 0xfc)
+                a++;
+            if (a >= TEXT_LIMIT) {
+                fprintf(stderr, "Plando error: the dialog text in this ROM "
+                        "isn't laid out as expected.\n");
+                return FALSE;
+            }
+            len = a - start;
+            a++;
+            if (p->dialog[entry]) {
+                if (n + p->dialog_len[entry] + 1 <= sizeof(buf))
+                    memcpy(&buf[n], p->dialog[entry], p->dialog_len[entry]);
+                n += p->dialog_len[entry];
+            } else {
+                if (n + len + 1 <= sizeof(buf))
+                    memcpy(&buf[n], &rom->content[start], len);
+                n += len;
+            }
+            if (n < sizeof(buf))
+                buf[n] = 0xfc;
+            n++;
+        }
+    }
+    /* a is now the end of the last entry */
+    if (n > a - TEXT_START) {
+        fprintf(stderr, "Plando error: the dialog text is %d bytes too long "
+                "to fit in the ROM. Shorten some of it.\n",
+                (int)(n - (a - TEXT_START)));
+        return FALSE;
+    }
+    memcpy(&rom->content[TEXT_START], buf, n);
+    memset(&rom->content[TEXT_START + n], 0xfc, a - TEXT_START - n);
+    for (b=0; b < 19; b++) {
+        rom->content[TEXT_POINTERS + 2 * b] = ptrs[b] & 0xff;
+        rom->content[TEXT_POINTERS + 2 * b + 1] = ptrs[b] >> 8;
+    }
+    return TRUE;
 }

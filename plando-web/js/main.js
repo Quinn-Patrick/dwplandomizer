@@ -6,6 +6,7 @@ import * as wasm from './wasm.js';
 import * as mapTab from './tab-map.js';
 import * as treasureTab from './tab-treasure.js';
 import * as stairsTab from './tab-stairs.js';
+import * as npcsTab from './tab-npcs.js';
 import * as heroTab from './tab-hero.js';
 import * as shopsTab from './tab-shops.js';
 import * as enemiesTab from './tab-enemies.js';
@@ -17,6 +18,7 @@ const TABS = [
   ['map', 'World Map', mapTab, 'map'],
   ['treasure', 'Treasure', treasureTab, 'treasure'],
   ['stairs', 'Stairs', stairsTab, 'stairs'],
+  ['npcs', 'NPCs', npcsTab, 'npcs'],
   ['hero', 'Hero', heroTab, 'hero'],
   ['shops', 'Shops', shopsTab, 'shops'],
   ['enemies', 'Enemies', enemiesTab, 'enemies'],

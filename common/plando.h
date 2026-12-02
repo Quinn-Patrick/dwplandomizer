@@ -25,6 +25,10 @@
 #define PLANDO_UNSET           (-1)
 #define PLANDO_MAX_STAIRS      40  /* staircase pairs */
 #define PLANDO_MAX_GUARDS      5   /* spare entries in the fixed encounter table */
+#define PLANDO_VENDOR_COUNT    17  /* vendors Shuffle Vendors can move */
+#define PLANDO_NPC_MAX         136
+#define PLANDO_DIALOG_COUNT    298 /* dialog entries (19 blocks of 16, the last has 10) */
+#define PLANDO_MAX_DIALOG      512 /* bytes in one dialog entry */
 
 /** Overworld landmarks that the plando file places */
 typedef enum {
@@ -135,6 +139,16 @@ typedef struct dw_plando {
     BOOL has_stairs;
     size_t stair_count;
     dw_warp stairs[PLANDO_MAX_STAIRS][2];   /* pairs of connected staircases */
+
+    /* NPCs */
+    BOOL has_npcs;
+    size_t vendor_count;
+    char vendor_npc[PLANDO_VENDOR_COUNT][32];  /* NPC name ("kol_3") */
+    int vendor_role[PLANDO_VENDOR_COUNT];      /* what it sells (a vendor) */
+    BOOL has_dragonlord;                       /* not the original one */
+    char dragonlord[32];
+    uint8_t *dialog[PLANDO_DIALOG_COUNT];      /* NULL = unchanged */
+    size_t dialog_len[PLANDO_DIALOG_COUNT];
 } dw_plando;
 
 #ifdef __cplusplus
@@ -165,6 +179,17 @@ BOOL plando_apply_world(dw_rom *rom);
 void plando_apply_spikes(dw_rom *rom);
 BOOL plando_apply_guards(dw_rom *rom);
 const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi);
+
+/**
+ * Applies the plando's vendors and finds its Dragonlord. Called by
+ * npc_shenanigans() with its NPC table (see there) and each NPC's area.
+ * dragonlord is set to the chosen NPC's index, or -1.
+ */
+BOOL plando_apply_npcs(dw_rom *rom, uint8_t (*npc)[6], const uint8_t *area,
+        size_t count, int *dragonlord);
+void plando_npc_name(const uint8_t *area, size_t index, char *buf, size_t size);
+/** Writes the plando's dialog text. Must be the last change to the text. */
+BOOL plando_apply_dialog(dw_rom *rom);
 void plando_apply_encounters(dw_rom *rom);
 BOOL plando_apply_shops(dw_rom *rom);
 BOOL plando_apply_player(dw_rom *rom);
