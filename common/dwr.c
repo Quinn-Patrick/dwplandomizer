@@ -1640,6 +1640,52 @@ static void scared_metal_slimes(dw_rom *rom)
 }
 
 /**
+ * Keeps both of the Dragonlord's forms from running away from the hero, which
+ * breaks the game. Enemies run when the hero's strength is at least twice
+ * theirs (then 1 in 4 times), so this can only happen if the Dragonlord's
+ * strength has been lowered. Replaces the hook from scared_metal_slimes(),
+ * keeping what it does.
+ *
+ * @param rom The rom struct
+ */
+static void dragonlord_no_run(dw_rom *rom)
+{
+    const uint8_t slimes = SCARED_SLIMES(rom) ? 1 : 0;
+    const size_t size = slimes ? 23 : 15;
+    uint16_t newcode;
+
+    if (!DRAGONLORD_NO_RUN(rom))
+        return;
+
+    printf("The Dragonlord shall never flee...\n");
+    newcode = find_free_space(rom->content, 0xc82b, size);
+    /* replaces cmp $0100 (enemy strength). Carry set = the enemy may run */
+    vpatch(rom, 0x0efba, 3, 0x20, newcode & 0xff, newcode >> 8);
+    vpatch(rom, newcode, 13,
+            0xcd, 0x00, 0x01, /*   cmp $0100      ; hero str / 2 >= enemy's? */
+            0x90, 0x08,       /*   bcc +weak      ; no                       */
+            0xa5, 0xe0,       /*   lda $e0        ; enemy type               */
+            0xc9, 0x26,       /*   cmp #$26       ; a Dragonlord form?       */
+            0xb0, slimes ? 10 : 2, /* bcs +no_run                            */
+            0x38,             /*   sec            ; may run                  */
+            0x60              /*   rts                                       */
+    );
+    if (slimes) {
+        vpatch(rom, newcode + 13, 8,
+            0xa5, 0xe0,       /* weak: lda $e0                               */
+            0xc9, 0x10,       /*   cmp #$10       ; a metal slime?           */
+            0xd0, 0x02,       /*   bne +no_run                               */
+            0x38,             /*   sec            ; metal slimes may run     */
+            0x60              /*   rts                                       */
+        );
+    }
+    vpatch(rom, newcode + size - 2, 2,
+            0x18,             /* no_run: clc                                 */
+            0x60              /*   rts                                       */
+    );
+}
+
+/**
  * Adds a new goal to give the princess a cursed belt to finish the game
  *
  * @param rom The rom struct
@@ -4228,6 +4274,7 @@ BOOL apply_stuff_to_rom(dw_rom *rom)
     npc_shenanigans(rom);
     threes_company(rom);
     scared_metal_slimes(rom);
+    dragonlord_no_run(rom);
     normalized_enemy_drops(rom);
     support_2_byte_xp_gold(rom);
     torch_in_battle(rom);
@@ -4434,7 +4481,7 @@ uint64_t dwr_plando(const char *input_file, const char *plando_text,
     uint64_t crc = 0, seed;
     char output_file[1025] = { 0 };
     char safe_name[65];
-    char use_flags[41] = DEFAULT_FLAGS;
+    char use_flags[41] = PLANDO_DEFAULT_FLAGS;
     dw_plando *plando;
     dw_rom *rom;
 

@@ -19,7 +19,7 @@ const TABS = [
   ['stairs', 'Stairs', stairsTab, 'stairs'],
   ['hero', 'Hero', heroTab, 'hero'],
   ['shops', 'Shops', shopsTab, 'shops'],
-  ['enemies', 'Enemies', enemiesTab, null],
+  ['enemies', 'Enemies', enemiesTab, 'enemies'],
   ['encounters', 'Encounters', encountersTab, null],
   ['settings', 'Settings & Flags', settingsTab, null],
   ['generate', 'Generate ROM', generateTab, null],

@@ -197,8 +197,9 @@ export const FIXED_ENCOUNTERS = {
   charlock_throne_room: 'Charlock (Golem spot)',
 };
 
-// The randomizer's default flags, with randomization removed
-export const DEFAULT_FLAGS = 'IVIAAVCEKACAAAAAAAAAAEAUAAQBAAAAABYCAAAA';
+// The randomizer's default flags, with randomization removed, plus the
+// plando's own "Dragonlord Can't Run" (common/dwr.h PLANDO_DEFAULT_FLAGS)
+export const DEFAULT_FLAGS = 'IVIAAVCEKACAAAAAAAAACEAUAAQBAAAAABYCAAAA';
 
 // Non-random flags that work in plando mode. [byte, shift, bits]
 // kind 'check': value 1 = on. kind 'select': options value -> label
@@ -211,6 +212,7 @@ export const FLAG_GROUPS = [
     { name: 'Permanent Repel', byte: 4, shift: 4, desc: 'REPEL will always be active.' },
     { name: 'Permanent Torch', byte: 4, shift: 2, desc: 'At least a 3x3 area will always be lit in dungeons.' },
     { name: 'Alternate Running Algorithm', byte: 4, shift: 0, desc: 'The run blocking multiplier will depend on where you are.' },
+    { name: "Dragonlord Can't Run", byte: 12, shift: 0, desc: "Neither of the Dragonlord's forms can run away from battle (that breaks the game). Plando only; on by default." },
     { name: 'Scared Metal Slimes', byte: 6, shift: 4, desc: 'Metal Slimes will always have a chance to run.' },
     { name: 'Scaled Metal Slime XP', byte: 6, shift: 2, desc: 'Metal Slime XP will depend on your current level (also caps it at 255).' },
     { name: 'Stair Shuffle', byte: 2, shift: 2, desc: 'Choose where each dungeon staircase leads, on the Stairs tab.' },

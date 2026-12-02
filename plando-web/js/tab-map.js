@@ -5,6 +5,11 @@ import { state, changed, tileAt, setTile, locationAt, stampCharlock, defaultRetu
 import { el, options, clone, eq } from './util.js';
 import { tileImage, tileSwatch } from './tiles.js';
 import { encodedMapSize } from './mapencode.js';
+import { selField, revertButton } from './fields.js';
+import { randomMap } from './wasm.js';
+
+const enemyOpts = Object.fromEntries(D.ZONE_ENEMY_KEYS.map(k => [k, D.ENEMIES[k]]));
+const zoneHue = z => (z * 47) % 360;
 
 const view = {
   zoom: 6,
@@ -92,7 +97,7 @@ function drawOverlays() {
     ctx.textBaseline = 'middle';
     for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
       const x = c * 15 * z, y = r * 15 * z, s = 15 * z;
-      ctx.fillStyle = `hsla(${(ow[r][c] * 47) % 360}, 80%, 50%, 0.28)`;
+      ctx.fillStyle = `hsla(${zoneHue(ow[r][c])}, 80%, 50%, ${ow[r][c] === view.zone && view.tool === 'zone' ? 0.45 : 0.28})`;
       ctx.fillRect(x, y, s, s);
       ctx.strokeRect(x, y, s, s);
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
@@ -330,6 +335,7 @@ function setZone(c) {
     ow[r][col] = view.zone;
     queueDraw();
     changed('encounters');
+    renderSide();
   }
 }
 
@@ -364,6 +370,8 @@ function showHover() {
   const loc = locationAt(x, y);
   const r = Math.floor(y / 15), c = Math.floor(x / 15);
   const zone = state.plando.encounters.overworld[r][c];
+  if (view.tool === 'zone') for (const card of sidePanel.querySelectorAll('.zone-card'))
+    card.classList.toggle('hover', Number(card.dataset.zone) === zone);
   const pts = D.POINTS.filter(p => W()[p.key].x === x && W()[p.key].y === y).map(p => p.label);
   setStatus(`(${x}, ${y}) ${t ? t.name : '?'}${loc ? ' — ' + loc.label : ''}${pts.length ? ' — ' + pts.join(', ') : ''}  ·  monster zone ${zone}`);
 }
@@ -376,7 +384,10 @@ function setStatus(text, error) {
 /* ---------- UI ---------- */
 
 function selectTool(t) {
+  const zoneChange = (t === 'zone') !== (view.tool === 'zone');
   view.tool = t;
+  if (zoneChange && sidePanel) renderSide();
+  if (t === 'zone') setPaintZone(view.zone);
   if (t !== 'place') view.placing = null;
   for (const [k, b] of Object.entries(toolButtons)) b.classList.toggle('active', k === t);
   canvas.style.cursor = t === 'pick' ? 'copy' : t === 'place' ? 'crosshair' : 'default';
@@ -409,8 +420,55 @@ function updateMeter() {
     `Map data: ${size} / ${D.MAP_ENCODED_LIMIT} bytes` + (size > D.MAP_ENCODED_LIMIT ? ' — too detailed!' : '');
 }
 
+/** The zone painted by the zone tool */
+function setPaintZone(z) {
+  view.zone = z;
+  const cur = root && root.querySelector('.zone-current');
+  if (cur) {
+    cur.replaceChildren(el('span', { class: 'zone-swatch', style: `background: hsl(${zoneHue(z)}, 80%, 50%)` }),
+      ` Painting zone ${z}.`);
+  }
+  if (sidePanel) for (const card of sidePanel.querySelectorAll('.zone-card'))
+    card.classList.toggle('active', Number(card.dataset.zone) === z);
+  queueDraw();
+}
+
+/** What uses each zone, besides the overworld */
+function zoneUsers() {
+  const used = [...Array(D.ZONE_COUNT)].map(() => []);
+  for (const [k, z] of Object.entries(state.plando.encounters.dungeons)) used[z].push(D.DUNGEON_ZONES[k]);
+  used[1].push('Silver Harp');
+  used[2].push('Silver Harp (first 3)');
+  return used;
+}
+
+function renderZones() {
+  const ow = state.plando.encounters.overworld;
+  const areas = Array(D.ZONE_COUNT).fill(0);
+  ow.flat().forEach(z => { areas[z]++; });
+  const users = zoneUsers();
+  const cards = [...Array(D.OW_ZONE_MAX + 1).keys()].map(z => {
+    const usage = [areas[z] ? `${areas[z]} area${areas[z] > 1 ? 's' : ''}` : 'no areas', ...users[z]].join(', ');
+    const card = el('div', { class: 'zone-card' + (z === view.zone ? ' active' : ''), 'data-zone': z },
+      el('div', { class: 'zone-head', title: 'Paint this zone', onclick: () => setPaintZone(z) },
+        el('span', { class: 'zone-swatch', style: `background: hsl(${zoneHue(z)}, 80%, 50%)` }),
+        el('b', { text: `Zone ${z}` }), el('span', { class: 'muted', text: usage })),
+      el('div', { class: 'zone-enemies' },
+        ...[0, 1, 2, 3, 4].map(i => selField(['encounters', 'zones', z, i], enemyOpts))));
+    return card;
+  });
+  sidePanel.append(
+    el('h3', { text: 'Monster zones' }),
+    el('p', { class: 'hint', text: 'Each zone has 5 monsters (repeat one to make it more common). Click a zone to paint it on the map. The overworld can use zones 0-15; zones 16-19 and the dungeons are on the Encounters tab.' }),
+    el('div', { class: 'buttons' },
+      revertButton('Revert all zone monsters', [['encounters', 'zones']], () => renderSide()),
+      revertButton('Revert overworld zone areas', [['encounters', 'overworld']], () => { renderSide(); queueDraw(); })),
+    ...cards);
+}
+
 function renderSide() {
   sidePanel.replaceChildren();
+  if (view.tool === 'zone') { renderZones(); return; }
   const locs = W().locations;
   const defs = state.defaults.world.locations;
 
@@ -508,12 +566,18 @@ export function render(container) {
   canvas.addEventListener('mousemove', onMove);
   canvas.addEventListener('mouseleave', () => { hover = null; queueDraw(); });
   window.addEventListener('mouseup', onUp);
-  canvas.addEventListener('contextmenu', e => { e.preventDefault(); const c = cellFromEvent(e); const t = tileAt(c.x, c.y); if (D.PAINT_TILES.includes(t)) selectTile(t); });
+  canvas.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const c = cellFromEvent(e);
+    if (view.tool === 'zone') { setPaintZone(state.plando.encounters.overworld[Math.floor(c.y / 15)][Math.floor(c.x / 15)]); return; }
+    const t = tileAt(c.x, c.y);
+    if (D.PAINT_TILES.includes(t)) selectTile(t);
+  });
 
   const tools = [
     ['paint', 'Brush', 'Paint tiles (right click picks a tile)'], ['rect', 'Rectangle', 'Drag to fill a rectangle'],
     ['fill', 'Fill', 'Fill an area of the same tile'], ['pick', 'Pick', 'Pick a tile from the map'],
-    ['zone', 'Monster zones', 'Click or drag over the 15x15 areas to set their monster zone'],
+    ['zone', 'Monster zones', 'Paint the monster zone of the 15x15 areas, and edit the zones\' monsters (right click picks an area\'s zone)'],
   ];
   const toolbar = el('div', { class: 'toolbar' },
     ...tools.map(([k, label, title]) => (toolButtons[k] = el('button', { type: 'button', text: label, title, onclick: () => selectTool(k) }))),
@@ -544,17 +608,40 @@ export function render(container) {
         tileSwatch(ch), el('span', { text: t.name })));
     }));
 
-  const zonePicker = el('div', { class: 'zone-picker hidden' }, 'Zone to paint: ', (() => {
-    const s = el('select', {}, options(Object.fromEntries([...Array(16).keys()].map(i => [i, `Zone ${i}`])), view.zone));
-    s.addEventListener('change', () => { view.zone = Number(s.value); });
-    return s;
-  })(), el('span', { class: 'hint', text: ' The overworld can only use zones 0-15. Edit what each zone contains on the Encounters tab.' }));
+  const zonePicker = el('div', { class: 'zone-picker hidden' },
+    el('span', { class: 'zone-current' }),
+    el('span', { class: 'hint', text: ' Click or drag on the map to paint it; right click an area to pick its zone. Choose zones and their monsters on the right.' }));
 
   meterEl = el('div', { class: 'meter' }, el('div', { class: 'bar' }), el('div', { class: 'label' }));
   statusEl = el('div', { class: 'status', text: 'Paint with the left mouse button.' });
   sidePanel = el('div', { class: 'map-side' });
 
+  const randomBtn = el('button', { type: 'button', class: 'small', text: 'Random map',
+    title: "Make a new random map with the randomizer's map generator (every click gives a different map)",
+    onclick: async () => {
+      if (!confirm('Replace the whole map, all locations and special spots with a random map? (Undo brings the current one back.)')) return;
+      randomBtn.disabled = true;
+      setStatus('Generating a random map...');
+      try {
+        const world = await randomMap();
+        pushUndo();
+        Object.assign(W(), world, { charlock_structure: false });
+        // what was under each town (for when it moves): the tile its border follows
+        const underFor = { desert: 'D', hills: 'H', swamp: 'S', forest: 'F' };
+        state.under = { charlock: 'S' };
+        for (const [k, v] of Object.entries(world.locations))
+          if (typeof v === 'object' && v.border) state.under[k] = underFor[v.border] || 'G';
+        afterEdit(true);
+        updateMeter();
+        setStatus('Made a random map. Undo (Ctrl+Z) brings the previous one back.');
+      } catch (e) {
+        setStatus('Could not make a random map: ' + e.message, true);
+      } finally {
+        randomBtn.disabled = false;
+      }
+    } });
   const actions = el('div', { class: 'buttons' },
+    randomBtn,
     el('button', { type: 'button', class: 'small', text: 'Revert map to default', onclick: () => {
       if (!confirm('Revert the whole map, all locations and special spots to the default?')) return;
       pushUndo();

@@ -164,6 +164,7 @@ BOOL plando_apply_treasures(dw_rom *rom);
 BOOL plando_apply_world(dw_rom *rom);
 void plando_apply_spikes(dw_rom *rom);
 BOOL plando_apply_guards(dw_rom *rom);
+const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi);
 void plando_apply_encounters(dw_rom *rom);
 BOOL plando_apply_shops(dw_rom *rom);
 BOOL plando_apply_player(dw_rom *rom);

@@ -11,7 +11,7 @@ mkdir -p "$OUT"
 echo "Compiling the randomizer to WebAssembly..."
 emcc -O2 "$ROOT"/common/*.c -I"$ROOT/common" -lm \
     -o "$OUT/dwrandomizer.js" \
-    -sEXPORTED_FUNCTIONS=_dwr_plando,_sprite_name,_version \
+    -sEXPORTED_FUNCTIONS=_dwr_plando,_sprite_name,_version,_plando_random_map \
     -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS \
     -sWASM_BIGINT -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=1048576
 

@@ -61,3 +61,17 @@ export async function generate(romBytes, plandoText, sprite) {
   FS.unlink('/out/' + files[0]);
   return { ok: true, name: files[0], data, checksum: checksum.toString(16).padStart(16, '0').toUpperCase(), errors: err, log: out };
 }
+
+/**
+ * A random world map from the randomizer's map generator, as the "world"
+ * section of a plando file. Every call gives a new map.
+ */
+export async function randomMap() {
+  const M = await load();
+  const seed = new Uint32Array(2);
+  crypto.getRandomValues(seed);
+  out = []; err = [];
+  const json = M.ccall('plando_random_map', 'string', ['number', 'number'], [seed[0], seed[1]]);
+  if (!json) throw new Error('The map generator failed.');
+  return JSON.parse(json);
+}

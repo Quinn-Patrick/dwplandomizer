@@ -42,6 +42,7 @@ NO_NECKLACE = flags_with(3, 0x30, 0)          # Enable Death Necklace off
 MAGIC_HERBS = flags_with(16, 0x03, 0x01)      # Magic Herbs on
 STAIRS = flags_with(2, 0x0c, 0x04)            # Stair Shuffle on
 SHORT_STAIRS = flags_with(7, 0x03, 0x01, STAIRS)  # ... and Short Charlock
+DL_NO_RUN = flags_with(12, 0x03, 0x01)        # the plando's default flags
 
 
 def vanilla_stairs():
@@ -220,6 +221,32 @@ def main():
         for name, plando in bad_stairs:
             code, out, crc, made = generate(binary, rom, plando, tmp)
             check(f"rejected: {name}", code != 0 and not made, out)
+
+        # Dragonlord Can't Run: on by default, hooks the enemy run check
+        def run_check(made):
+            content = made[16:16 + 0xc000] + made[16 + 0x1c000:]
+            return content, content[0xefba:0xefbd]
+        content, hook = run_check(full_rom)
+        target = hook[1] | hook[2] << 8
+        check("Dragonlord Can't Run is on by default", hook[0] == 0x20
+              and content[target:target + 15] == bytes([0xcd, 0, 1, 0x90, 8, 0xa5, 0xe0, 0xc9, 0x26,
+                                                        0xb0, 2, 0x38, 0x60, 0x18, 0x60]), hook.hex())
+        p = copy.deepcopy(base)
+        p["flags"] = DEFAULT_FLAGS
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("Dragonlord Can't Run can be turned off",
+              code == 0 and made and run_check(made)[1] == bytes([0xcd, 0, 1]), out)
+        p["flags"] = flags_with(6, 0x30, 0x10, DL_NO_RUN)    # + Scared Metal Slimes
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        if made:
+            content, hook = run_check(made)
+            target = hook[1] | hook[2] << 8
+            check("Dragonlord Can't Run keeps Scared Metal Slimes", hook[0] == 0x20
+                  and content[target:target + 23] == bytes([0xcd, 0, 1, 0x90, 8, 0xa5, 0xe0, 0xc9, 0x26,
+                      0xb0, 10, 0x38, 0x60, 0xa5, 0xe0, 0xc9, 0x10, 0xd0, 2, 0x38, 0x60, 0x18, 0x60]),
+                  hook.hex())
+        else:
+            check("Dragonlord Can't Run keeps Scared Metal Slimes", False, out)
 
         # treasure guards
         guarded = copy.deepcopy(base)

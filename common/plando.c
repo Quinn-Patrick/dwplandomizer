@@ -19,6 +19,7 @@
 #include "patch.h"
 #include "json.h"
 #include "plando.h"
+#include "mt64.h"
 
 /* Address of the hard-coded zone numbers for maps that aren't in the dungeon
  * zone table, and of the dungeon zone table itself. */
@@ -1817,4 +1818,103 @@ BOOL plando_apply_stairs(dw_rom *rom, dw_warp *from, dw_warp *to,
         to[i] = p->stairs[i][1];
     }
     return TRUE;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Random maps for the web editor                                            */
+/* ------------------------------------------------------------------------ */
+
+/* Mixed into the seed so that the editor's maps never match the maps of
+ * randomizer seeds (the randomizer also uses its RNG for other things before
+ * making the map, but this makes sure). */
+#define RANDOM_MAP_SALT UINT64_C(0x706c616e646f6d61)
+
+/**
+ * Makes a random overworld with the randomizer's map generator. No ROM is
+ * needed: the generator only uses the map parts of the ROM, so it works on a
+ * blank one.
+ *
+ * @param seed_lo, seed_hi The seed (from the web page's random numbers)
+ * @return The "world" section of a plando file as JSON, or NULL on failure.
+ *      Valid until the next call.
+ */
+const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi)
+{
+    static char *json = NULL;
+    dw_rom *rom;
+    dw_map *map;
+    dw_warp *w;
+    char *out;
+    int i, x, y, border;
+    const size_t size = 32768;
+
+    rom = calloc(1, sizeof(dw_rom));
+    rom->header = calloc(1, ROM_SIZE);
+    if (!rom->header) {
+        free(rom);
+        return NULL;
+    }
+    rom->content = &rom->header[0x10];
+    map = &rom->map;
+    map->flags = rom->flags;
+    rom->flags[0] = 0x01;   /* Random Map */
+    map->chest_access = rom->chest_access;
+    map->pointers = (uint16_t*)&rom->content[0x2653];
+    map->encoded = &rom->content[0x1d5d];
+    map->meta = (dw_map_meta*)&rom->content[0x1a];
+    map->warps_from = (dw_warp*)&rom->content[0xf3c8];
+    map->warps_to   = (dw_warp*)&rom->content[0xf461];
+    map->love_calc = (dw_love_calc*)&rom->content[0xdf3b];
+    map->return_point = (dw_return_point*)&rom->content[0xdb01];
+    map->rainbow_drop = (dw_rainbow_drop*)&rom->content[0xde8b];
+    map->rainbow_bridge = (dw_rainbow_drop*)&rom->content[0x2c3b];
+    rom->chests = (dw_chest*)&rom->content[0x5dcd];
+    rom->search_table = (dwr_search_table*)&rom->content[0xe136];
+    /* where the stairs inside Tantegel & Garinham lead from */
+    map->warps_to[WARP_TANTEGEL].map = TANTEGEL;
+    map->warps_to[WARP_GARINHAM].map = GARINHAM;
+
+    mt_init((((uint64_t)seed_hi << 32) | seed_lo) ^ RANDOM_MAP_SALT);
+    map_generate_terrain(rom);
+
+    free(json);
+    json = out = malloc(size);
+    out += sprintf(out, "{\"tiles\": [");
+    for (y=0; y < 120; y++) {
+        *out++ = '"';
+        for (x=0; x < 120; x++)
+            *out++ = tile_chars[map->tiles[x][y]];
+        out += sprintf(out, "\"%s", y < 119 ? ", " : "");
+    }
+    out += sprintf(out, "], \"locations\": {");
+    for (i=0; i < PLANDO_LOC_COUNT; i++) {
+        w = &map->warps_from[location_warps[i]];
+        out += sprintf(out, "%s\"%s\": ", i ? ", " : "", location_names[i]);
+        if (w->map == TANTEGEL) {
+            out += sprintf(out, "\"inside_tantegel\"");
+        } else if (w->map == GARINHAM) {
+            out += sprintf(out, "\"inside_garinham\"");
+        } else {
+            out += sprintf(out, "{\"x\": %d, \"y\": %d", w->x, w->y);
+            if (location_border_map[i] != NO_MAP) {
+                border = map->meta[location_border_map[i]].border;
+                if (border < (int)BORDER_NAME_COUNT && border_names[border])
+                    out += sprintf(out, ", \"border\": \"%s\"",
+                            border_names[border]);
+            }
+            out += sprintf(out, "}");
+        }
+    }
+    out += sprintf(out, "}, \"rainbow_drop\": {\"x\": %d, \"y\": %d}, "
+            "\"rainbow_bridge\": {\"x\": %d, \"y\": %d}, "
+            "\"return_point\": {\"x\": %d, \"y\": %d}, "
+            "\"search_spot\": {\"x\": %d, \"y\": %d}}",
+            map->rainbow_drop->x, map->rainbow_drop->y,
+            map->rainbow_bridge->x, map->rainbow_bridge->y,
+            map->return_point->x, map->return_point->y,
+            rom->search_table->x[0], rom->search_table->y[0]);
+
+    free(rom->header);
+    free(rom);
+    return json;
 }

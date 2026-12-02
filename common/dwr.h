@@ -13,6 +13,8 @@
 #define VERSION DWR_VERSION
 
 #define DEFAULT_FLAGS "IVIAAVCEKACAAAAAAAAAAEAUAAQBAAAAABYCAAAA"
+/* the default flags for plando files, with "Dragonlord Can't Run" on */
+#define PLANDO_DEFAULT_FLAGS "IVIAAVCEKACAAAAAAAAACEAUAAQBAAAAABYCAAAA"
 #define CHEST_COUNT 31
 
 #define SHUFFLE_CHESTS(x)         (x->flags[ 0] & 0xc0)
@@ -68,6 +70,7 @@
 #define THREES_COMPANY(x)         (x->flags[ 8] & 0x03)
 
 #define MODERN_SPELLS(x)          (x->flags[11] & 0xc0)
+#define DRAGONLORD_NO_RUN(x)      (x->flags[12] & 0x03) /* plando only */
 #define NOIR_MODE(x)              (x->flags[11] & 0x30)
 #define RANDOMIZE_MUSIC(x)        (x->flags[14] & 0x80)
 #define DISABLE_MUSIC(x)          (x->flags[14] & 0x40)

@@ -15,6 +15,11 @@ from the original game with the randomizer's usual changes, lets you revert
 any value, downloads plando files, and generates ROMs in the browser. The ROM
 never leaves the player's computer.
 
+The World Map tab can make a random map with the randomizer's map generator
+(the "Random map" button). Every click gives a different map, and the maps
+don't match any randomizer seed's map. Its "Monster zones" tool paints the
+overworld's monster zones and edits the monsters in each zone.
+
 Players can also upload a plando file someone else made and generate a ROM
 from it without seeing what is in it. Editing an uploaded file is behind a
 button that warns about spoilers.
@@ -81,11 +86,19 @@ dwplando [-f flags] [-s sprite] <rom_file> <plando_file> <output_dir>
 
 * `-f flags` - flags for the non-random options, in the randomizer's format.
   Overrides `"flags"` in the plando file. If neither is given, the
-  randomizer's default flags are used.
+  randomizer's default flags are used, plus "Dragonlord Can't Run"
+  (`IVIAAVCEKACAAAAAAAAACEAUAAQBAAAAABYCAAAA`).
 * `-s sprite` - the hero sprite (default `Loto`, the normal hero).
 
 The output is `<output_dir>/DWPlando.<name>.<flags>.nes`. Errors in the plando
 file are all listed (with line numbers) and no ROM is written.
+
+```
+dwplando --random-map <seed> <output_file>
+```
+
+writes a plando file with only a random `world`, made by the randomizer's map
+generator (the web app's "Random map" button).
 
 The plando code is part of the normal build; `cmake` builds both
 `dwrandomizer` and `dwplando`. In WebAssembly builds the function
@@ -515,6 +528,12 @@ Sale, Treasure Guards (choose them in `treasures` instead), Random Music, Only H
 Key Prices, Shuffle Vendors, Random Flute Music, Disguised Dragonlord, Level 1
 Radiant, Max Keys, Random Princess Location, Level 1 Repel, Normalized XP/Gold,
 Max Herbs, Random Spell Costs, Random Town Entrances.
+
+**Dragonlord Can't Run** (byte 12, `0x01`; plando only, on by default): neither
+of the Dragonlord's forms can run away from battle, which breaks the game.
+Enemies run (1 time in 4) when half the hero's strength is at least their
+strength, so this only matters if the Dragonlord's strength is lowered. With it
+off, the web app warns when the hero's strength at level 30 is high enough.
 
 **"Maybe" and "one of the above" settings** count as random and are treated as
 off. Settings whose value is itself random (random crit chance, random bonk

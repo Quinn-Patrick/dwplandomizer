@@ -394,6 +394,19 @@ export function validate() {
       }
     }
   }
+  // Enemies may run (1 in 4 turns) when half the hero's strength is at least
+  // theirs. The Dragonlord running away breaks the game.
+  if (getFlag(flagByName("Dragonlord Can't Run")) !== 1) {
+    // the hero's name can lower big stats to 90% and add up to 3
+    const heroStr = Math.max(total.str, Math.floor(total.str * 9 / 10) + 3);
+    for (const [k, form] of [['dragonlord_1', '1st'], ['dragonlord_2', '2nd']]) {
+      const str = p.enemies[k].str;
+      if (Math.floor(heroStr / 2) >= str)
+        warnings.push(['enemies', `The Dragonlord's ${form} form can run away from battle, which breaks the game: `
+          + `the hero's strength can reach ${heroStr} by level 30, at least twice his ${str}. `
+          + `Turn on "Dragonlord Can't Run" (Settings & Flags) or give him at least ${Math.floor(heroStr / 2) + 1} strength.`]);
+    }
+  }
   p.player.xp.forEach((v, i) => {
     if (i && v < p.player.xp[i - 1]) warnings.push(['hero', `Level ${i + 2} needs less XP than level ${i + 1}.`]);
   });
