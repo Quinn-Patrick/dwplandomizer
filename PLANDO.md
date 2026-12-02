@@ -270,7 +270,9 @@ hero back a step; once beaten, it doesn't come back. There can be up to 5
 guards in all (the spare entries of the game's fixed encounter table, which the
 "Treasure Guards" flag uses). Any monster from `slime` to `red_dragon` can be a
 guard. Only spots with an item can be guarded, and not the Hauksness search
-spot: it already has a fixed encounter (see `fixed_encounters`).
+spot: it already has a fixed encounter (see `fixed_encounters`). Guarding a
+chest in Tantegel's throne room gives a warning (the hero has to fight at
+level 1); the "Treasure Guards" flag never guards those.
 
 **Chest locations.** Chests can be anywhere the original game has a chest or
 anywhere "Random Chest Locations" can put one. If any chest is somewhere the

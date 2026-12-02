@@ -367,6 +367,10 @@ export function validate() {
   }
   const guards = guardCount();
   if (guards > D.MAX_GUARDS) errors.push(['treasure', `There are ${guards} treasure guards; the maximum is ${D.MAX_GUARDS}.`]);
+  // the randomizer's Treasure Guards flag never guards these
+  for (const c of chests)
+    if (c.guard && c.map === 'tantegel_throne_room')
+      warnings.push(['treasure', `The chest at (${c.x}, ${c.y}) in Tantegel's throne room is guarded by a ${D.ENEMIES[c.guard]}: the hero has to fight it at level 1 to get the ${D.ITEMS[c.item]}.`]);
   for (const [k, g] of Object.entries(p.treasures.search_guards || {}))
     if (p.treasures.search[k] === 'none')
       errors.push(['treasure', `The ${D.SEARCH_SPOTS[k]} has a guard (${D.ENEMIES[g]}) but nothing to find. Only spots with an item can be guarded.`]);

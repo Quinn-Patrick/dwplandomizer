@@ -1479,8 +1479,14 @@ BOOL plando_apply_guards(dw_rom *rom)
                 p->search_guard[i]);
     }
     for (i=0; i < p->chest_count; i++) {
-        if (p->chest_guard[i] != PLANDO_UNSET)
-            add_guard(rom, &entry, p->chests[i].map, p->chests[i].x,
+        if (p->chest_guard[i] == PLANDO_UNSET)
+            continue;
+        /* the randomizer's Treasure Guards flag never does this */
+        if (p->chests[i].map == TANTEGEL_THRONE_ROOM)
+            pwarn(NULL, "the chest at (%d, %d) in Tantegel's throne room is "
+                    "guarded: the hero has to fight it at level 1 to get the "
+                    "item", p->chests[i].x, p->chests[i].y);
+        add_guard(rom, &entry, p->chests[i].map, p->chests[i].x,
                     p->chests[i].y, p->chest_guard[i]);
     }
     return TRUE;
