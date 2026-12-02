@@ -565,6 +565,15 @@ only talks says dialog `control byte + 47`; one that asks a question says
   `{amount}`, `{enemy}`, `{spell}`, `{points}`, and `{xx}` (2 hex digits) for
   any other byte.
 
+No word can be longer than 23 letters. The game copies each word into a
+small buffer without checking its length, so a longer word overwrites other
+memory and the text goes wrong (it can carry on with earlier dialog). A word
+runs up to a space, `.`, `,`, a closing quote, a line break or `{wait}`.
+Opening quotes, apostrophes and other punctuation count as letters. The codes
+count at their longest: `{name}` 8, `{amount}` 5, `{points}` 6 (it starts with
+a space), and `{item}`, `{enemy}` and `{spell}` 10. Lines are about 21 letters
+wide, so a word near the limit is split across two lines.
+
 All of the text has to fit in the 15455 bytes the game has for it (each entry
 also takes one byte for its end). The plando's text is written last, so it
 replaces text that flags change (such as the disguised Dragonlord's hint).

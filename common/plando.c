@@ -1094,6 +1094,32 @@ static const struct {
     { 0xf6, "spell" }, { 0xf0, "points" }, { 0xfb, "wait" }
 };
 
+/*
+ * The game copies each word of text into a 24 byte buffer ($6514), with the
+ * character that ends it, and doesn't check its length: a longer word
+ * overwrites what comes after it and the text goes wrong.
+ */
+#define TEXT_MAX_WORD 23
+
+/** The longest a code's text can make a word */
+static int text_code_width(uint8_t b)
+{
+    switch (b) {
+        case 0xf8: return 8;    /* name */
+        case 0xf5: return 5;    /* amount */
+        case 0xf0: return 6;    /* points: " Points" */
+        case 0xf7: case 0xf4: case 0xf6: return 10;  /* item, enemy, spell */
+        default: return 1;
+    }
+}
+
+/** Whether a byte ends a word (as the game's $B8F9 decides) */
+static BOOL text_word_end(uint8_t b)
+{
+    return b >= 0xfa || b == 0x5f || b == 0x47 || b == 0x48 || b == 0x40
+            || b == 0x52;
+}
+
 static BOOL text_is_letter(char ch)
 {
     return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z')
@@ -1109,16 +1135,17 @@ static BOOL text_is_letter(char ch)
 static int encode_text(const char *s, uint8_t *out, size_t max, char *err,
         size_t errsize)
 {
-    size_t i, j, n = 0, len = strlen(s);
+    size_t i, j, n = 0, len = strlen(s), start = 0, src[PLANDO_MAX_DIALOG];
     char prev, next, name[16];
     const char *end;
-    int b;
+    int b, width = 0;
 
     for (i=0; i < len; i++) {
-        if (n >= max) {
+        if (n >= max || n >= PLANDO_MAX_DIALOG) {
             snprintf(err, errsize, "it is too long");
             return -1;
         }
+        src[n] = i;
         if (s[i] == '{') {
             end = strchr(s + i, '}');
             if (!end || end - s - i - 1 >= (int)sizeof(name)) {
@@ -1184,6 +1211,27 @@ static int encode_text(const char *s, uint8_t *out, size_t max, char *err,
             return -1;
         }
         out[n++] = b;
+    }
+    for (j=0; j < n; j++) {
+        if (text_word_end(out[j])) {
+            width = 0;
+            continue;
+        }
+        if (!width || out[j] == 0xf0)   /* {points} is " Points" */
+            start = src[j];
+        if (out[j] == 0xf0)
+            width = 0;
+        width += text_code_width(out[j]);
+        if (width > TEXT_MAX_WORD) {
+            for (i=start; i < len && i - start < 24; i++)
+                if (s[i] == ' ' || s[i] == '\n' || s[i] == '.' || s[i] == ',')
+                    break;
+            snprintf(err, errsize, "\"%.*s%s\" is too long for one word "
+                    "(the game's limit is %d letters)",
+                    (int)(i - start < 20 ? i - start : 20), s + start,
+                    i - start > 20 ? "..." : "", TEXT_MAX_WORD);
+            return -1;
+        }
     }
     return (int)n;
 }

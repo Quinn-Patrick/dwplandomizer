@@ -307,8 +307,14 @@ def main():
             ("a character the game doesn't have", {"dialog": {"70": "50% off"}}),
             ("an unknown text code", {"dialog": {"70": "{hero}"}}),
             ("a dialog number out of range", {"dialog": {"298": "Hi"}}),
-            ("too much dialog text", {"dialog": {str(n): "x" * 500 for n in range(40)}}),
+            ("too much dialog text", {"dialog": {str(n): "xxxxxxxxx " * 50 for n in range(40)}}),
+            ("a word too long for the game", {"dialog": {"70": "`I AM IN PAIN " + "A" * 24 + ".'"}}),
+            ("a long word with the hero's name", {"dialog": {"70": "{name}" + "s" * 16}}),
         ]
+        p = copy.deepcopy(base)
+        p["npcs"] = {"dialog": {"70": "`" + "A" * 22 + " {name}" + "s" * 15 + ". Experience{points}" + "B" * 17 + "'", "199": "Hi"}}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("accepted: words as long as the game allows", code == 0 and made, out)
         for name, npcs in bad_npcs:
             p = copy.deepcopy(base)
             p["npcs"] = npcs
