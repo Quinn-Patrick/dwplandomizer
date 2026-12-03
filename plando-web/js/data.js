@@ -193,7 +193,7 @@ export const DUNGEON_ZONES = {
   garins_grave_4: "Garin's Grave 4F",
 };
 export const FIXED_ENCOUNTERS = {
-  hauksness: 'Hauksness (Axe Knight spot)', swamp_cave: 'Swamp Cave (Green Dragon spot)',
+  hauksness: 'Hauksness (Axe Knight spot)', swamp_cave: "The princess's guard (Green Dragon spot)",
   charlock_throne_room: 'Charlock (Golem spot)',
 };
 
@@ -216,6 +216,7 @@ export const FLAG_GROUPS = [
     { name: 'Scared Metal Slimes', byte: 6, shift: 4, desc: 'Metal Slimes will always have a chance to run.' },
     { name: 'Scaled Metal Slime XP', byte: 6, shift: 2, desc: 'Metal Slime XP will depend on your current level (also caps it at 255).' },
     { name: 'Stair Shuffle', byte: 2, shift: 2, desc: 'Choose where each dungeon staircase leads, on the Stairs tab.' },
+    { name: 'Random Princess Location', byte: 21, shift: 0, desc: 'Choose where Gwaelin is held, on the Treasure tab.' },
     { name: 'Easy Charlock', byte: 10, shift: 6, desc: 'Make it slightly easier to run from high level monsters.' },
     { name: 'Magic Herbs', byte: 16, shift: 0, desc: 'Make herbs refill MP rather than HP.' },
     { name: 'Charlock Inn', byte: 15, shift: 6, desc: "A comfy bed and breakfast at the Dragonlord's." },

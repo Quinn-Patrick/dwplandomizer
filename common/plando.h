@@ -140,6 +140,10 @@ typedef struct dw_plando {
     size_t stair_count;
     dw_warp stairs[PLANDO_MAX_STAIRS][2];   /* pairs of connected staircases */
 
+    /* the princess (only used with the Random Princess Location flag) */
+    BOOL has_princess;
+    dw_warp princess;                       /* where Gwaelin is held */
+
     /* NPCs */
     BOOL has_npcs;
     size_t vendor_count;
@@ -188,6 +192,11 @@ const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi);
 BOOL plando_apply_npcs(dw_rom *rom, uint8_t (*npc)[6], const uint8_t *area,
         size_t count, int *dragonlord);
 void plando_npc_name(const uint8_t *area, size_t index, char *buf, size_t size);
+
+/**
+ * The plando file's name for a map ("swamp_cave"), or "?" if there is none.
+ */
+const char *plando_map_name(int map);
 /** Writes the plando's dialog text. Must be the last change to the text. */
 BOOL plando_apply_dialog(dw_rom *rom);
 void plando_apply_encounters(dw_rom *rom);

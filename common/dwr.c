@@ -3870,10 +3870,19 @@ void chest_gold_amount(dw_rom *rom)
  *
  * @param rom The rom struct
  */
-void random_princess_location(dw_rom *rom)
+BOOL random_princess_location(dw_rom *rom)
 {
+    const dw_plando *plando = rom->plando;
+    size_t i, count;
+
+    if (plando && plando->has_princess && !RANDOM_PRINCESS_LOC(rom)) {
+        fprintf(stderr, "Plando error: the file has \"princess\" but the "
+                "Random Princess Location flag is off. Turn it on, or remove "
+                "\"princess\".\n");
+        return FALSE;
+    }
     if (!RANDOM_PRINCESS_LOC(rom))
-        return;
+        return TRUE;
     printf("Princess is playing 'hide and seek'...\n");
 
     // Map, (x,y) of Gwaelin, (x,y) of Door, (x,y) of spike tile, (x,y) coords of a brick wall to add (only if ≠ (99,99))
@@ -3892,7 +3901,34 @@ void random_princess_location(dw_rom *rom)
         GARINS_GRAVE_3,  17, 4,  19, 5,  19, 7,  99, 99,
         GARINS_GRAVE_4,  3,  3,  3,  2,  5,  1,  2,  3
     };
-    int i = mt_rand(0, sizeof(locations)/(9*sizeof(uint8_t))-1);
+    count = sizeof(locations)/(9*sizeof(uint8_t));
+    if (plando) {
+        /* the plando file decides; without "princess" she stays in the
+         * Swamp Cave */
+        i = 0;
+        if (plando->has_princess) {
+            for (i=0; i < count; i++) {
+                if (locations[i][0] == plando->princess.map
+                        && locations[i][1] == plando->princess.x
+                        && locations[i][2] == plando->princess.y)
+                    break;
+            }
+            if (i == count) {
+                fprintf(stderr, "Plando error: the princess can't be at %s "
+                        "(%d, %d). Random Princess Location can only put her "
+                        "in one of these places:\n",
+                        plando_map_name(plando->princess.map),
+                        plando->princess.x, plando->princess.y);
+                for (i=0; i < count; i++)
+                    fprintf(stderr, "  %s (%d, %d)\n",
+                            plando_map_name(locations[i][0]),
+                            locations[i][1], locations[i][2]);
+                return FALSE;
+            }
+        }
+    } else {
+        i = mt_rand(0, count-1);
+    }
 
     set_dungeon_tile(rom, locations[0][0], locations[0][1], locations[0][2], 2); // Remove original Gwaelin
     set_dungeon_tile(rom, locations[i][0], locations[i][1], locations[i][2], 6); // Create brand new Gwaelin
@@ -3907,6 +3943,7 @@ void random_princess_location(dw_rom *rom)
     rom->spike_table->x[1] = locations[i][5];
     rom->spike_table->y[1] = locations[i][6];
     rom->princess_map = locations[i][0];
+    return TRUE;
 }
 
 /**
@@ -4308,7 +4345,8 @@ BOOL apply_stuff_to_rom(dw_rom *rom)
     torch_in_battle(rom);
     repel_mods(rom);
     permanent_torch(rom);
-    random_princess_location(rom);
+    if (!random_princess_location(rom))
+        return FALSE;
     hints(rom);
     rotate_dungeons(rom);
     treasure_guards(rom);

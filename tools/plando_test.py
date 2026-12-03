@@ -43,6 +43,7 @@ MAGIC_HERBS = flags_with(16, 0x03, 0x01)      # Magic Herbs on
 STAIRS = flags_with(2, 0x0c, 0x04)            # Stair Shuffle on
 SHORT_STAIRS = flags_with(7, 0x03, 0x01, STAIRS)  # ... and Short Charlock
 DL_NO_RUN = flags_with(12, 0x03, 0x01)        # the plando's default flags
+PRINCESS = flags_with(21, 0x03, 0x01)         # Random Princess Location on
 
 
 def vanilla_stairs():
@@ -219,6 +220,54 @@ def main():
             ("Charlock's (10, 19) without Short Charlock", with_stairs(base, short)),
         ]
         for name, plando in bad_stairs:
+            code, out, crc, made = generate(binary, rom, plando, tmp)
+            check(f"rejected: {name}", code != 0 and not made, out)
+
+        # Random Princess Location: the file decides where Gwaelin is
+        def dungeon_tile(content, index, x, y):
+            meta = content[0x1a + 5 * index:0x1a + 5 * index + 5]
+            ptr = ((meta[0] | meta[1] << 8) & 0x7fff) + y * ((meta[2] + 1) // 2) + x // 2
+            b = content[ptr]
+            return (b >> 4 if x % 2 == 0 else b & 15) & 7
+
+        def with_princess(princess, flags=PRINCESS):
+            p = copy.deepcopy(base)
+            p["flags"] = flags
+            if princess is not None:
+                p["princess"] = princess
+            return p
+        _, out, none_crc, _ = generate(binary, rom, with_princess(None), tmp)
+        _, out2, swamp_crc, _ = generate(binary, rom, with_princess({"map": "swamp_cave", "x": 5, "y": 18}), tmp)
+        check("the princess in the Swamp Cave generates a ROM", swamp_crc, out2)
+        check("leaving \"princess\" out keeps her in the Swamp Cave", none_crc == swamp_crc, out)
+        code, out, crc, made = generate(binary, rom, with_princess({"map": "garins_grave_3", "x": 6, "y": 15}), tmp)
+        check("moving the princess changes the game", code == 0 and crc and crc != swamp_crc, out)
+        if made:
+            c = made[16:16 + 0xc000] + made[16 + 0x1c000:]
+            spike = tuple(c[0xcd7a + 8 * f + 1] for f in range(3))
+            check("the princess and her guard are where the file says",
+                  dungeon_tile(c, 26, 6, 15) == 6 and dungeon_tile(c, 26, 8, 13) == 5
+                  and dungeon_tile(c, 21, 5, 18) == 2 and dungeon_tile(c, 21, 5, 20) == 2
+                  and spike == (26, 9, 16),
+                  f"tiles {dungeon_tile(c, 26, 6, 15)} {dungeon_tile(c, 26, 8, 13)} "
+                  f"{dungeon_tile(c, 21, 5, 18)} {dungeon_tile(c, 21, 5, 20)} spike {spike}")
+        code, out, crc, made = generate(binary, rom, with_princess({"map": "garins_grave_4", "x": 3, "y": 3}), tmp)
+        if made:
+            c = made[16:16 + 0xc000] + made[16 + 0x1c000:]
+            check("a princess spot's extra wall is added", dungeon_tile(c, 27, 2, 3) == 0, out)
+        else:
+            check("a princess spot's extra wall is added", False, out)
+        maybe = flags_with(21, 0x03, 0x02)
+        _, out, maybe_crc, _ = generate(binary, rom, with_princess(None, maybe), tmp)
+        _, out2, off_crc, _ = generate(binary, rom, with_princess(None, DEFAULT_FLAGS), tmp)
+        check("\"maybe\" Random Princess Location counts as off", maybe_crc == off_crc, out)
+        bad_princess = [
+            ("a princess without the Random Princess Location flag",
+             with_princess({"map": "garins_grave_3", "x": 6, "y": 15}, DEFAULT_FLAGS)),
+            ("a princess somewhere she can't be", with_princess({"map": "garins_grave_3", "x": 6, "y": 14})),
+            ("a princess on an unknown map", with_princess({"map": "the_moon", "x": 6, "y": 15})),
+        ]
+        for name, plando in bad_princess:
             code, out, crc, made = generate(binary, rom, plando, tmp)
             check(f"rejected: {name}", code != 0 and not made, out)
 

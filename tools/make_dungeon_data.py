@@ -26,21 +26,16 @@ MAPS = [
     (26, "garins_grave_3"), (27, "garins_grave_4"), (28, "erdricks_cave_1"),
     (29, "erdricks_cave_2"),
 ]
-TOWN_MAPS = (2, 6)   # these use the town tile set
+# other maps with chest locations or the princess, for the Treasure tab
+OTHER_MAPS = [(3, "hauksness"), (21, "swamp_cave")]
+TOWN_MAPS = (2, 3, 6)   # these use the town tile set
 NAMES = dict(MAPS)
 
 
-def main():
-    if len(sys.argv) not in (2, 3):
-        print(__doc__)
-        return 2
-    data = open(sys.argv[1], "rb").read()
-    # the randomizer's ROMs have a 64KB expansion before the last bank
-    rom = data[16:16 + 0xc000] + data[16 + 0xc000 + 0x10000:]
-    out = sys.argv[2] if len(sys.argv) == 3 else OUT
-
+def read_maps(rom, which):
+    """The tiles of some maps, as rows of hex digits"""
     maps = {}
-    for index, name in MAPS:
+    for index, name in which:
         meta = rom[0x1a + 5 * index:0x1a + 5 * index + 5]
         ptr = (meta[0] | meta[1] << 8) & 0x7fff
         w, h = meta[2] + 1, meta[3] + 1
@@ -56,6 +51,20 @@ def main():
                 row += "%x%x" % (hi, lo)
             rows.append(row)
         maps[name] = {"town": index in TOWN_MAPS, "w": w, "h": h, "rows": rows}
+    return maps
+
+
+def main():
+    if len(sys.argv) not in (2, 3):
+        print(__doc__)
+        return 2
+    data = open(sys.argv[1], "rb").read()
+    # the randomizer's ROMs have a 64KB expansion before the last bank
+    rom = data[16:16 + 0xc000] + data[16 + 0xc000 + 0x10000:]
+    out = sys.argv[2] if len(sys.argv) == 3 else OUT
+
+    maps = read_maps(rom, MAPS)
+    other = read_maps(rom, OTHER_MAPS)
 
     # the connections stair shuffle may change, in the order of the warp table
     pairs = []
@@ -77,6 +86,8 @@ def main():
         fp.write("// Map layouts. Each row is one hex digit per tile: the town tile set for\n")
         fp.write("// Charlock & its throne room, the dungeon tile set for the rest.\n")
         fp.write("export const DUNGEON_MAPS = %s;\n\n" % json.dumps(maps, indent=1))
+        fp.write("// Other maps with chest locations or the princess (same format).\n")
+        fp.write("export const OTHER_MAPS = %s;\n\n" % json.dumps(other, indent=1))
         fp.write("// The staircases Stair Shuffle can connect, as connected in the original game.\n")
         fp.write("export const VANILLA_STAIRS = %s;\n" % json.dumps(pairs))
     print("Wrote %s: %d maps, %d staircase pairs" % (out, len(maps), len(pairs)))

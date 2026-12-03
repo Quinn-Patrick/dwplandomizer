@@ -7,8 +7,10 @@
 import * as D from './data.js';
 import { DUNGEON_MAPS, VANILLA_STAIRS } from './dungeons.js';
 import { clone } from './util.js';
+import * as TR from './treasure.js';
+import { DT, TT, walkable, isStairs } from './treasure.js';
 
-export { DUNGEON_MAPS, VANILLA_STAIRS };
+export { DUNGEON_MAPS, VANILLA_STAIRS, DT, TT, walkable, isStairs };
 
 // With Short Charlock the throne room has no staircase; the one added on
 // Charlock's top floor takes its place. The editor always stores the throne
@@ -83,42 +85,14 @@ export function connect(pairs, a, b) {
   return out;
 }
 
-/* ---- tiles ---- */
-
-// dungeon tile set
-export const DT = { BLOCK: 0, UP: 1, BRICK: 2, DOWN: 3, CHEST: 4, DOOR: 5, PRINCESS: 6, BLACK: 7 };
-// town tile set (Charlock & its throne room)
-export const TT = { GRASS: 0, DESERT: 1, WATER: 2, CHEST: 3, BLOCK: 4, UP: 5, BRICK: 6, DOWN: 7, TREES: 8,
-  SWAMP: 9, BARRIER: 10, DOOR: 11, WPN_SIGN: 12, INN_SIGN: 13, BRIDGE: 14, COUNTER: 15 };
-
-export function walkable(town, t) {
-  if (town) return ![TT.WATER, TT.BLOCK, TT.WPN_SIGN, TT.INN_SIGN, TT.COUNTER].includes(t);
-  return t !== DT.BLOCK && t !== DT.PRINCESS;
-}
-export const isStairs = (town, t) => (town ? t === TT.UP || t === TT.DOWN : t === DT.UP || t === DT.DOWN);
-
-// doors added when chests use spots that had none in the original game (common/chests.c)
-const NEW_DOORS = [['charlock_throne_room', 4, 9], ['charlock_throne_room', 7, 22]];
-
-/** The maps as they will be in the ROM, with the plando's chests and these flags */
-export function buildMaps(plando, short, vanillaChests) {
-  const maps = {};
-  for (const [k, m] of Object.entries(DUNGEON_MAPS))
-    maps[k] = { ...m, tiles: m.rows.map(r => [...r].map(c => parseInt(c, 16))) };
-  const put = (m, x, y, dungeonTile, townTile) => {
-    const map = maps[m];
-    if (map && y < map.h && x < map.w) map.tiles[y][x] = map.town ? townTile : dungeonTile;
-  };
-  for (const c of vanillaChests) put(c.map, c.x, c.y, DT.BRICK, TT.BRICK);
-  const chests = plando.treasures.chests;
-  if (chests.some(c => !vanillaChests.some(v => v.map === c.map && v.x === c.x && v.y === c.y))) {
-    for (const [m, x, y] of D.CHEST_SPOTS) put(m, x, y, DT.BRICK, TT.BRICK);
-    for (const [m, x, y] of NEW_DOORS) put(m, x, y, DT.DOOR, TT.DOOR);
-  }
-  for (const c of chests) put(c.map, c.x, c.y, DT.CHEST, TT.CHEST);
+/** The maps as they will be in the ROM, with the plando's chests, princess and these flags */
+export function buildMaps(plando, short, vanillaChests, princess) {
+  const maps = TR.loadMaps(Object.keys(DUNGEON_MAPS));
+  TR.applyChests(maps, plando.treasures.chests, vanillaChests);
+  TR.applyPrincess(maps, princess);
   if (short) {
-    put(THRONE_STAIRS.map, THRONE_STAIRS.x, THRONE_STAIRS.y, DT.BRICK, TT.BRICK);
-    put(TOP_STAIRS.map, TOP_STAIRS.x, TOP_STAIRS.y, DT.DOWN, TT.DOWN);
+    maps[THRONE_STAIRS.map].tiles[THRONE_STAIRS.y][THRONE_STAIRS.x] = TT.BRICK;
+    maps[TOP_STAIRS.map].tiles[TOP_STAIRS.y][TOP_STAIRS.x] = TT.DOWN;
   }
   return maps;
 }
@@ -138,8 +112,8 @@ export function entrances(short) {
  * openable). Returns { maps, reached: Set of keys, byEntrance, problems }
  * where problems are warnings for the player.
  */
-export function analyze(plando, { short, open, vanillaChests }) {
-  const maps = buildMaps(plando, short, vanillaChests);
+export function analyze(plando, { short, open, vanillaChests, princess }) {
+  const maps = buildMaps(plando, short, vanillaChests, princess);
   const pm = new Map();
   for (const [a, b] of plando.stairs) {
     const pa = position(a, short), pb = position(b, short);
@@ -172,6 +146,10 @@ export function analyze(plando, { short, open, vanillaChests }) {
   for (const c of plando.treasures.chests)
     if (maps[c.map] && !reached.has(key(c)))
       problems.push(`The chest in ${label(c)} (${D.ITEMS[c.item]}) can't be reached.`);
+  // the princess is talked to from a tile next to her
+  if (princess && maps[princess.map]
+      && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => reached.has(key({ map: princess.map, x: princess.x + dx, y: princess.y + dy }))))
+    problems.push(`The princess in ${TR.princessLabel(princess)} can't be reached.`);
   if (!reached.has(key(DRAGONLORD))) {
     problems.push("The Dragonlord can't be reached: the game can't be won.");
   } else if (!short && !open) {

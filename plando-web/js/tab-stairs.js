@@ -20,7 +20,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && selected && root && !root.classList.contains('hidden')) { selected = null; render(root); }
 });
 
-function drawTile(ctx, town, t, x, y) {
+export function drawTile(ctx, town, t, x, y) {
   const px = x * TILE, py = y * TILE;
   const up = ST.isStairs(town, t) && (town ? t === ST.TT.UP : t === ST.DT.UP);
   const stairs = ST.isStairs(town, t);
@@ -45,7 +45,7 @@ function drawTile(ctx, town, t, x, y) {
   }
 }
 
-function badge(ctx, x, y, text, color, ring) {
+export function badge(ctx, x, y, text, color, ring) {
   const cx = x * TILE + TILE / 2, cy = y * TILE + TILE / 2;
   ctx.beginPath();
   ctx.arc(cx, cy, TILE / 2 - 0.5, 0, Math.PI * 2);
@@ -63,7 +63,7 @@ function badge(ctx, x, y, text, color, ring) {
   ctx.fillText(text, cx, cy + 0.5);
 }
 
-function outline(ctx, x, y, color, dashed) {
+export function outline(ctx, x, y, color, dashed) {
   ctx.save();
   ctx.lineWidth = 3;
   ctx.strokeStyle = color;

@@ -1019,6 +1019,39 @@ static void parse_stairs(pctx *c, const json_value *stairs)
     p->stair_count = stairs->count;
 }
 
+/**
+ * "princess": { "map": ..., "x": ..., "y": ... }, where Gwaelin is held. It
+ * must be one of the places Random Princess Location can put her, which is
+ * checked in random_princess_location().
+ */
+static void parse_princess(pctx *c, const json_value *v)
+{
+    static const char *const keys[] = { "map", "x", "y" };
+    int map, x, y;
+    BOOL ok;
+
+    if (!expect_type(c, v, JSON_OBJECT, "\"princess\""))
+        return;
+    check_keys(c, v, "\"princess\"", keys, 3);
+    ok = get_name(c, json_get(v, "map"), "princess map", map_names,
+            MAP_NAME_COUNT, &map);
+    ok = get_int(c, json_get(v, "x"), "princess x", 0, 31, &x) && ok;
+    ok = get_int(c, json_get(v, "y"), "princess y", 0, 31, &y) && ok;
+    if (ok) {
+        c->p->has_princess = TRUE;
+        c->p->princess.map = (uint8_t)map;
+        c->p->princess.x = (uint8_t)x;
+        c->p->princess.y = (uint8_t)y;
+    }
+}
+
+const char *plando_map_name(int map)
+{
+    if (map <= 0 || map >= (int)MAP_NAME_COUNT)
+        return "?";
+    return map_names[map];
+}
+
 static void parse_seed(pctx *c, const json_value *v)
 {
     char *end;
@@ -1321,7 +1354,7 @@ dw_plando *plando_parse(const char *text)
     static const char *const keys[] = {
         "format", "version", "name", "flags", "seed", "world", "treasures",
         "enemies", "fixed_encounters", "player", "shops", "encounters",
-        "stairs", "npcs"
+        "stairs", "npcs", "princess"
     };
     char err[256];
     json_value *root, *v;
@@ -1405,6 +1438,8 @@ dw_plando *plando_parse(const char *text)
         parse_stairs(&c, v);
     if ((v = json_get(root, "npcs")))
         parse_npcs(&c, v);
+    if ((v = json_get(root, "princess")))
+        parse_princess(&c, v);
 
     json_free(root);
     if (c.errors) {
@@ -1497,7 +1532,9 @@ void plando_sanitize_flags(dw_rom *rom)
         f[21] &= ~0xe0;
     if (CHEST_GOLD_AMOUNT(rom) == 3 || CHEST_GOLD_AMOUNT(rom) >= 5)
         f[21] &= ~0x1c;
-    f[21] &= ~0x03;  /* random princess location */
+    /* Random Princess Location stays: the plando's "princess" decides where */
+    clear_field_if(&f[21], 0x03, 0, 2);
+    clear_field_if(&f[21], 0x03, 0, 3);
     f[22] &= ~0x46;  /* level 1 repel, normalized xp/gold */
     clear_field_if(&f[22], 0x18, 3, 3);   /* hints: one of the above */
     clear_field_if(&f[24], 0x60, 5, 2);   /* masked locations */

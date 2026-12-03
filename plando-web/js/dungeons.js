@@ -347,5 +347,73 @@ export const DUNGEON_MAPS = {
  }
 };
 
+// Other maps with chest locations or the princess (same format).
+export const OTHER_MAPS = {
+ "hauksness": {
+  "town": true,
+  "w": 20,
+  "h": 20,
+  "rows": [
+   "44110441444444466494",
+   "411084166f6480016994",
+   "11180446646400069914",
+   "10009944644409066911",
+   "11000990600080066014",
+   "40666191666116616004",
+   "40666616611166666080",
+   "00660111080000006008",
+   "40660144441466646440",
+   "6616046661149046f941",
+   "61660444f44409469949",
+   "88668411666480449449",
+   "80168414641488119984",
+   "40618466611181044441",
+   "40660446644410041114",
+   "49160118616666166f14",
+   "99660010680000046411",
+   "19616666100090044444",
+   "49990000000999011111",
+   "11944440499994441444"
+  ]
+ },
+ "swamp_cave": {
+  "town": false,
+  "w": 6,
+  "h": 30,
+  "rows": [
+   "122222",
+   "200200",
+   "202202",
+   "200222",
+   "222202",
+   "202002",
+   "220022",
+   "200222",
+   "222202",
+   "202002",
+   "202222",
+   "202202",
+   "202002",
+   "202222",
+   "200020",
+   "202222",
+   "202000",
+   "202022",
+   "202026",
+   "202022",
+   "202005",
+   "202222",
+   "200000",
+   "222202",
+   "200202",
+   "220222",
+   "022200",
+   "000222",
+   "220202",
+   "122202"
+  ]
+ }
+};
+
 // The staircases Stair Shuffle can connect, as connected in the original game.
 export const VANILLA_STAIRS = [[{"map": "charlock", "x": 10, "y": 1}, {"map": "charlock_cave_1", "x": 9, "y": 0}], [{"map": "charlock", "x": 4, "y": 14}, {"map": "charlock_cave_1", "x": 8, "y": 13}], [{"map": "charlock", "x": 15, "y": 14}, {"map": "charlock_cave_1", "x": 17, "y": 15}], [{"map": "charlock_cave_1", "x": 15, "y": 1}, {"map": "charlock_cave_2", "x": 8, "y": 0}], [{"map": "charlock_cave_1", "x": 13, "y": 7}, {"map": "charlock_cave_2", "x": 4, "y": 4}], [{"map": "charlock_cave_1", "x": 19, "y": 7}, {"map": "charlock_cave_2", "x": 9, "y": 8}], [{"map": "charlock_cave_1", "x": 14, "y": 9}, {"map": "charlock_cave_2", "x": 8, "y": 9}], [{"map": "charlock_cave_1", "x": 2, "y": 14}, {"map": "charlock_cave_2", "x": 0, "y": 1}], [{"map": "charlock_cave_1", "x": 2, "y": 4}, {"map": "charlock_cave_2", "x": 0, "y": 0}], [{"map": "charlock_cave_1", "x": 8, "y": 19}, {"map": "charlock_cave_2", "x": 5, "y": 0}], [{"map": "charlock_cave_2", "x": 3, "y": 0}, {"map": "charlock_cave_3", "x": 7, "y": 0}], [{"map": "charlock_cave_2", "x": 9, "y": 1}, {"map": "charlock_cave_3", "x": 2, "y": 2}], [{"map": "charlock_cave_2", "x": 0, "y": 8}, {"map": "charlock_cave_3", "x": 5, "y": 4}], [{"map": "charlock_cave_2", "x": 1, "y": 9}, {"map": "charlock_cave_3", "x": 0, "y": 9}], [{"map": "charlock_cave_3", "x": 1, "y": 6}, {"map": "charlock_cave_4", "x": 0, "y": 9}], [{"map": "charlock_cave_3", "x": 7, "y": 7}, {"map": "charlock_cave_4", "x": 7, "y": 7}], [{"map": "charlock_cave_4", "x": 2, "y": 2}, {"map": "charlock_cave_5", "x": 9, "y": 0}], [{"map": "charlock_cave_4", "x": 8, "y": 1}, {"map": "charlock_cave_5", "x": 4, "y": 0}], [{"map": "charlock_cave_5", "x": 5, "y": 5}, {"map": "charlock_cave_6", "x": 0, "y": 0}], [{"map": "charlock_cave_5", "x": 0, "y": 0}, {"map": "charlock_cave_6", "x": 0, "y": 6}], [{"map": "charlock_cave_6", "x": 9, "y": 6}, {"map": "charlock_throne_room", "x": 10, "y": 29}], [{"map": "mountain_cave_1", "x": 0, "y": 0}, {"map": "mountain_cave_2", "x": 0, "y": 0}], [{"map": "mountain_cave_1", "x": 6, "y": 5}, {"map": "mountain_cave_2", "x": 6, "y": 5}], [{"map": "mountain_cave_1", "x": 12, "y": 12}, {"map": "mountain_cave_2", "x": 12, "y": 12}], [{"map": "garins_grave_1", "x": 1, "y": 18}, {"map": "garins_grave_2", "x": 11, "y": 2}], [{"map": "garins_grave_2", "x": 1, "y": 1}, {"map": "garins_grave_3", "x": 14, "y": 1}], [{"map": "garins_grave_2", "x": 12, "y": 1}, {"map": "garins_grave_3", "x": 18, "y": 1}], [{"map": "garins_grave_2", "x": 5, "y": 6}, {"map": "garins_grave_3", "x": 6, "y": 11}], [{"map": "garins_grave_2", "x": 1, "y": 10}, {"map": "garins_grave_3", "x": 2, "y": 17}], [{"map": "garins_grave_2", "x": 12, "y": 10}, {"map": "garins_grave_3", "x": 18, "y": 13}], [{"map": "garins_grave_3", "x": 9, "y": 5}, {"map": "garins_grave_4", "x": 0, "y": 4}], [{"map": "garins_grave_3", "x": 10, "y": 9}, {"map": "garins_grave_4", "x": 5, "y": 4}], [{"map": "erdricks_cave_1", "x": 9, "y": 9}, {"map": "erdricks_cave_2", "x": 8, "y": 9}]];

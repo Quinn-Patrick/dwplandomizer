@@ -6,6 +6,7 @@ import { clone, eq, base32Decode, base32Encode } from './util.js';
 import { encodedMapSize } from './mapencode.js';
 import * as ST from './stairs.js';
 import * as NL from './npclogic.js';
+import * as TR from './treasure.js';
 import { checkText } from './text.js';
 
 export const state = {
@@ -73,6 +74,7 @@ export const flagByName = name => allFlagDefs().find(f => f.name === name);
 export const openCharlock = () => getFlag(flagByName('Open Charlock')) === 1;
 export const shortCharlock = () => getFlag(flagByName('Short Charlock')) === 1;
 export const stairShuffle = () => getFlag(flagByName('Stair Shuffle')) === 1;
+export const randomPrincess = () => getFlag(flagByName('Random Princess Location')) === 1;
 
 /* ---- loading ---- */
 
@@ -80,6 +82,7 @@ export function init(vanillaPlando) {
   const v = clone(vanillaPlando);
   delete v.flags;
   v.stairs = clone(ST.VANILLA_STAIRS);
+  v.princess = princessPoint(TR.VANILLA_PRINCESS);
   v.treasures.search_guards = {};
   v.npcs = { vendors: {}, dragonlord: null, dialog: {} };
   state.vanilla = v;
@@ -177,6 +180,13 @@ export function complete(file) {
     bytes[2] = (bytes[2] & ~0x0c) | 0x04;
     p.flags = base32Encode(bytes);
   }
+  if (file.princess) {
+    p.princess = princessPoint(file.princess);
+    // dwplando refuses "princess" without the flag; turning it on is the likely fix
+    const bytes = base32Decode(p.flags);
+    bytes[21] = (bytes[21] & ~0x03) | 0x01;
+    p.flags = base32Encode(bytes);
+  }
   p.npcs = { vendors: {}, dragonlord: null, dialog: {} };
   if (file.npcs) {
     const n = file.npcs;
@@ -256,6 +266,8 @@ function checkShape(f) {
         /^[0-9]+$/.test(k) && Number(k) < NL.DIALOG.length && typeof v === 'string')))
       fail('the dialog is not valid.');
   }
+  if (f.princess !== undefined && !TR.princessSpot(f.princess))
+    fail(`the princess can't be at ${f.princess && f.princess.map} (${f.princess && f.princess.x}, ${f.princess && f.princess.y}): Random Princess Location can't put her there.`);
   if (f.stairs !== undefined) {
     const problem = ST.pairingProblem(f.stairs);
     if (problem) fail(`the stairs are not valid: ${problem}.`);
@@ -282,6 +294,7 @@ export function toFile() {
     out[k] = p[k];
   if (!Object.keys(out.treasures.search_guards || {}).length) delete out.treasures.search_guards;
   if (stairShuffle()) out.stairs = ST.filePairs(p.stairs, shortCharlock());
+  if (randomPrincess()) out.princess = princessPoint(p.princess);
   const n = p.npcs;
   if (Object.keys(n.vendors).length || n.dragonlord || Object.keys(n.dialog).length) {
     out.npcs = {};
@@ -312,7 +325,14 @@ export function npcs() {
 /** Where the stairs lead and what can be reached (see stairs.js) */
 export function stairAnalysis() {
   return ST.analyze(state.plando, { short: shortCharlock(), open: openCharlock(),
-    vanillaChests: state.vanilla.treasures.chests });
+    vanillaChests: state.vanilla.treasures.chests, princess: princess() });
+}
+
+const princessPoint = s => ({ map: s.map, x: s.x, y: s.y });
+
+/** Where the princess is held, with her door and guard, or null if she's where she always is */
+export function princess() {
+  return randomPrincess() ? TR.princessSpot(state.plando.princess) || null : null;
 }
 
 /* ---- map helpers ---- */
@@ -484,6 +504,10 @@ export function validate() {
     const used = NL.textUsed(np);
     if (used > NL.TEXT_SPACE) errors.push(['npcs', `The dialog text is ${used - NL.TEXT_SPACE} bytes too long to fit in the ROM (${used} / ${NL.TEXT_SPACE}).`]);
   }
+
+  // princess
+  if (randomPrincess() && !TR.princessSpot(p.princess))
+    errors.push(['treasure', "The princess is somewhere Random Princess Location can't put her. Move her on the Treasure tab."]);
 
   // stairs
   if (stairShuffle()) {
