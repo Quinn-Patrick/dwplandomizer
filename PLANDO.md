@@ -17,7 +17,8 @@ never leaves the player's computer.
 
 The World Map tab can make a random map with the randomizer's map generator
 (the "Random map" button), at the randomizer's normal, small or very small
-size and optionally with Big Swamp. Every click gives a different map, and the
+size (or random among them), the plando's own Tiny and Micro sizes (even less
+land), and optionally with Big Swamp. Every click gives a different map, and the
 maps don't match any randomizer seed's map. Its "Monster zones" tool paints the
 overworld's monster zones and edits the monsters in each zone.
 
@@ -29,7 +30,10 @@ the same maps; click one to hold her there.
 **Random buttons.** Most tabs have buttons (with dashed purple borders) that
 randomize part of the plando the way the randomizer does, using the
 randomizer's own rules and numbers. Each click gives a different result, and
-like the random maps they don't match any randomizer seed:
+like the random maps they don't match any randomizer seed. A button sets
+everything in its part of the plando to something the randomizer could make:
+values the randomizer doesn't randomize go back to the randomizer's (for
+example, Random stats puts back the Dragonlord's strength):
 
 * Treasure: chest contents and search spots (Shuffle Chests & Search Items),
   chest locations (Random Chest Locations), No Armor in Charlock, treasure
@@ -43,15 +47,18 @@ like the random maps they don't match any randomizer seed:
   Healmore/Hurtmore, Level 1 Repel, Level 1 Radiant, No Hurtmore, Only
   Healmore), spell MP costs, and XP requirements at the Normal, Fast or Very
   Fast speed.
-* Shops: weapon shop items, equipment prices, and inn and key prices (Shuffle
-  Inn Prices / Shuffle Key Prices, shuffled or random).
+* Shops: weapon shop items, equipment prices (and Summer Sale, which takes
+  35-65% off the prices shown), and inn and key prices (Shuffle Inn Prices /
+  Shuffle Key Prices, shuffled or random).
 * Music: Randomize Music and Random Flute Song.
 * Enemies: stats (Random Enemy Stats, optionally Consistent Stats; like the
   randomizer, this also changes monster zones 0-2 and 16-18 and the fixed
-  encounters), XP and gold (Random Enemy Drops) and spells (Randomize Attack
-  Patterns).
-* Encounters: the monsters in each zone (Randomize Zones) and the overworld's
-  zone layout.
+  encounters), XP and gold (Random Enemy Drops or Normalized Monster XP/Gold)
+  and spells (Randomize Attack Patterns).
+* Encounters: the monsters in each zone (Randomize Zones; the dungeons go back
+  to their original zones) and the overworld's zone layout.
+* Settings & Flags: "maybe" flags and "one of the above" menus (see
+  [Flags](#flags)).
 * NPCs: Shuffle Vendors and Disguised Dragonlord.
 
 The randomizer's options that change how these work (Death Necklace, No
@@ -132,13 +139,14 @@ The output is `<output_dir>/DWPlando.<name>.<flags>.nes`. Errors in the plando
 file are all listed (with line numbers) and no ROM is written.
 
 ```
-dwplando --random-map <seed> <output_file> [small|very_small] [big_swamp]
+dwplando --random-map <seed> <output_file> [small|very_small|tiny|micro] [big_swamp]
 ```
 
 writes a plando file with only a random `world`, made by the randomizer's map
 generator (the web app's "Random map" button). `small` and `very_small` are
-the randomizer's Small Map and Very Small Map (less land, more water) and
-`big_swamp` its Big Swamp.
+the randomizer's Small Map and Very Small Map (less land, more water), `tiny`
+and `micro` are the plando's own even smaller ones, and `big_swamp` is the
+randomizer's Big Swamp.
 
 The plando code is part of the normal build; `cmake` builds both
 `dwrandomizer` and `dwplando`. In WebAssembly builds the function
@@ -182,7 +190,8 @@ format changes the game, and that invalid files are rejected.
   "npcs": { ... },
   "princess": { ... },
   "music": { ... },
-  "town_entrances": { ... }
+  "town_entrances": { ... },
+  "flag_values": { ... }
 }
 ```
 
@@ -752,6 +761,22 @@ original game's):
 
 The web app shows them on the Stairs & Entrances tab.
 
+### `flag_values`
+
+```json
+"flag_values": {"crit_chance": 8, "bonk_damage": 37, "max_keys": 4, "max_herbs": 0}
+```
+
+The numbers that the randomizer's random-valued flags would pick. Each is only
+used when its flag is set; with the flag set and no number, the flag is off.
+
+| Key | Flag | Values |
+|-----|------|--------|
+| `crit_chance` | Crit Chance "Random" | a 1 in 1, 2, 4, 8, 16 or 32 chance of an excellent move (the randomizer picks 1 in 2^k, k from 0 to 5) |
+| `bonk_damage` | Bonk Damage "Random (0-80)" | 0-80 HP |
+| `max_keys` | Random Key Carry | 1-9 Magic Keys (the randomizer picks 2-9, or more with some flags; the web app warns below that) |
+| `max_herbs` | Random Herb Carry | 0-9 herbs |
+
 ## Flags
 
 Flags use the randomizer's format and flag string. In a plando:
@@ -766,9 +791,8 @@ Sale, Treasure Guards (choose them in `treasures` instead), Random Music and
 Random Flute Music (choose them in [`music`](#music)), Only Healmore, Shuffle
 Inn Prices and Shuffle Key Prices (choose them in [`shops`](#shops)), Shuffle
 Vendors and Disguised Dragonlord (choose them in [`npcs`](#npcs) instead),
-Level 1 Radiant, Max Keys, Level 1 Repel, Normalized XP/Gold, Max Herbs, Random
-Spell Costs, Random Town Entrances (choose them in
-[`town_entrances`](#town_entrances)).
+Level 1 Radiant, Level 1 Repel, Normalized XP/Gold, Random Spell Costs, Random
+Town Entrances (choose them in [`town_entrances`](#town_entrances)).
 
 The web app's random buttons make what most of these flags would make (see
 [The web app](#the-web-app)), and put it in the file.
@@ -781,10 +805,19 @@ Enemies run (1 time in 4) when half the hero's strength is at least their
 strength, so this only matters if the Dragonlord's strength is lowered. With it
 off, the web app warns when the hero's strength at level 30 is high enough.
 
-**"Maybe" and "one of the above" settings** count as random and are treated as
-off. Settings whose value is itself random (random crit chance, random bonk
-damage, random chest gold amount, ...) are turned off or set to the original
-game's behavior.
+**"Maybe" and "one of the above" settings** count as random, so dwplando
+treats them as off. The web app keeps them (and those in pasted flag strings)
+and won't generate a ROM until its Roll button (Settings & Flags tab) decides
+them the way the randomizer does when it makes a seed. The result is in the
+file, so everyone who uses it gets the same game. Rolling "Random (1-2000 G)"
+gold chest contents gives every gold chest without its own amount the same
+random amount (see [`treasures`](#treasures)) and sets the flag back to its
+default.
+
+**Random-valued settings** (Crit Chance "Random", Bonk Damage "Random (0-80)",
+Random Key Carry, Random Herb Carry) use their number in
+[`flag_values`](#flag_values); without one they are off (crit chance as in the
+original game). The web app rolls the number when the setting is chosen.
 
 **Everything else works as usual**, e.g. fast text, speed hacks, menu wrap,
 permanent torch/repel, repel in dungeons, Open Charlock, Short Charlock, Stair

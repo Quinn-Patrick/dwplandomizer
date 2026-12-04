@@ -646,7 +646,8 @@ export function render(container) {
     randomBtn,
     el('select', { class: 'random-speed', title: "The randomizer's map size options",
       onchange: e => { mapOptions.size = e.target.value; } },
-      ...[['normal', 'Normal size'], ['small', 'Small'], ['very_small', 'Very small']].map(([v, t]) =>
+      ...[['normal', 'Normal size'], ['small', 'Small'], ['very_small', 'Very small'], ['tiny', 'Tiny (plando only)'],
+        ['micro', 'Micro (plando only)'], ['random', 'Random (normal, small or very small)']].map(([v, t]) =>
         el('option', { value: v, text: t, selected: mapOptions.size === v }))),
     el('label', { class: 'random-opt', title: "The randomizer's Big Swamp option: much more swamp. Random growth on the Hero tab then gives the hero Big Swamp's extra early HP." },
       el('input', { type: 'checkbox', checked: mapOptions.bigSwamp, onchange: e => { mapOptions.bigSwamp = e.target.checked; } }), 'Big Swamp'),

@@ -5,6 +5,7 @@
 #include "dwr.h"
 #include "patch.h"
 #include "mt64.h"
+#include "plando.h"
 
 /**
  * Makes the hero invisible
@@ -133,7 +134,8 @@ void damage_bonks(dw_rom *rom)
         damage = 255;
     if(DAMAGE_BONKS(rom) == 5)
     {
-        damage = mt_rand(0, 0x50);
+        /* a plando says how much (plando_sanitize_flags() checked it's there) */
+        damage = rom->plando ? (uint8_t)rom->plando->bonk_damage : mt_rand(0, 0x50);
         if(!damage)
             return;
     }

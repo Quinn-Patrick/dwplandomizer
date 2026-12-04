@@ -8,6 +8,7 @@ import * as ST from './stairs.js';
 import * as NL from './npclogic.js';
 import * as TR from './treasure.js';
 import { checkText } from './text.js';
+import { flagPending, flagValueKey, minKeys } from './random.js';
 
 export const state = {
   vanilla: null,   // the original game, as a plando file
@@ -41,7 +42,10 @@ export function allFlagDefs() {
   return D.FLAG_GROUPS.flatMap(([, defs]) => defs);
 }
 
-/** Keeps only the flags that work in plando mode */
+/**
+ * Keeps only the flags that work in plando mode. "Maybe" and "one of the above"
+ * stay, to be rolled on the Settings & Flags tab.
+ */
 export function sanitizeFlags(str) {
   const src = base32Decode(str || D.DEFAULT_FLAGS);
   const out = new Uint8Array(25);
@@ -49,12 +53,23 @@ export function sanitizeFlags(str) {
     const bits = f.bits || 2;
     const mask = ((1 << bits) - 1) << f.shift;
     let v = (src[f.byte] & mask) >> f.shift;
-    if (!f.options && bits === 2 && v !== 1) v = 0;      // "maybe" is random
-    if (f.options && !(v in f.options)) v = 0;            // random values
+    if (!f.options && bits === 2 && v !== 1 && !(v === 2 && !f.noMaybe)) v = 0;
+    if (f.options && !(v in f.options)) v = 0;
     out[f.byte] |= v << f.shift;
   }
   return base32Encode(out);
 }
+
+/** The flags still set to "maybe", "one of the above" or another value to roll */
+export const pendingFlags = () => allFlagDefs().filter(f => flagPending(f, getFlag(f)));
+
+/** The "flag_values" key a flag needs now, or null */
+export const flagValueNeeded = f => flagValueKey(f, getFlag(f));
+
+// "flag_values": [lowest, highest]; crit_chance is also a power of 2
+export const FLAG_VALUE_RANGES = { crit_chance: [1, 32], bonk_damage: [0, 80], max_keys: [1, 9], max_herbs: [0, 9] };
+export const flagValueOk = (k, v) => Number.isInteger(v) && v >= FLAG_VALUE_RANGES[k][0] && v <= FLAG_VALUE_RANGES[k][1]
+  && (k !== 'crit_chance' || !(v & (v - 1)));
 
 export function getFlag(f) {
   const bytes = base32Decode(state.plando.flags);
@@ -89,6 +104,7 @@ export function init(vanillaPlando) {
   v.shops.keys = { ...D.VANILLA_KEYS };
   v.music = D.vanillaMusic();
   v.town_entrances = clone(D.VANILLA_ENTRANCES);
+  v.flag_values = {};
   state.vanilla = v;
   const d = clone(v);
   D.applyRandomizerDefaults(d);
@@ -175,6 +191,7 @@ export function complete(file) {
     for (const k of [...Object.keys(D.MUSIC_EVENTS), 'flute']) if (file.music[k]) p.music[k] = file.music[k];
   }
   if (file.town_entrances) for (const [k, e] of Object.entries(file.town_entrances)) p.town_entrances[k] = { x: e.x, y: e.y };
+  if (file.flag_values) p.flag_values = clone(file.flag_values);
   for (const [k, e] of Object.entries(file.enemies || {})) {
     if (!p.enemies[k]) continue;
     const t = p.enemies[k];
@@ -311,6 +328,14 @@ function checkShape(f) {
       if (!D.MUSIC_EVENTS[k] || !D.TRACKS[m[k]]) fail('the music is not valid.');
     }
   }
+  if (f.flag_values !== undefined) {
+    const v = f.flag_values;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) fail('the flag values are not valid.');
+    for (const [k, n] of Object.entries(v)) {
+      if (!FLAG_VALUE_RANGES[k]) fail(`there is no flag value "${k}".`);
+      if (!flagValueOk(k, n)) fail(`the flag value "${k}" is not valid (${k === 'crit_chance' ? '1, 2, 4, 8, 16 or 32' : FLAG_VALUE_RANGES[k].join(' to ')}).`);
+    }
+  }
   if (f.town_entrances !== undefined) {
     const t = f.town_entrances;
     if (!t || typeof t !== 'object') fail('the town entrances are not valid.');
@@ -334,6 +359,12 @@ export function toFile() {
   for (const k of ['world', 'treasures', 'player', 'shops', 'enemies', 'fixed_encounters', 'encounters', 'music', 'town_entrances'])
     out[k] = p[k];
   if (!Object.keys(out.treasures.search_guards || {}).length) delete out.treasures.search_guards;
+  const values = {};
+  for (const f of allFlagDefs()) {
+    const k = flagValueNeeded(f);
+    if (k && p.flag_values[k] !== undefined) values[k] = p.flag_values[k];
+  }
+  if (Object.keys(values).length) out.flag_values = values;
   if (stairShuffle()) out.stairs = ST.filePairs(p.stairs, shortCharlock());
   if (randomPrincess()) out.princess = princessPoint(p.princess);
   const n = p.npcs;
@@ -482,11 +513,20 @@ export function validate() {
   for (const [k, g] of Object.entries(p.treasures.search_guards || {}))
     if (p.treasures.search[k] === 'none')
       errors.push(['treasure', `The ${D.SEARCH_SPOTS[k]} has a guard (${D.ENEMIES[g]}) but nothing to find. Only spots with an item can be guarded.`]);
-  if (!openCharlock()) {
-    const all = chests.map(c => c.item).concat(Object.values(p.treasures.search));
-    const missing = D.QUEST_ITEMS.filter(i => !all.includes(i));
-    if (missing.length)
-      warnings.push(['treasure', `No ${missing.map(i => D.ITEMS[i]).join(', ')} placed: the Rainbow Drop can't be made (unless Open Charlock is on).`]);
+  // items there should be one of
+  const placed = chests.map(c => c.item).concat(Object.values(p.treasures.search));
+  const inShops = Object.values(p.shops.weapon_shops).flat();
+  for (const item of D.UNIQUE_ITEMS) {
+    const n = placed.filter(i => i === item).length + inShops.filter(i => i === item).length;
+    const label = D.ITEMS[item];
+    if (D.QUEST_ITEMS.includes(item) && openCharlock()) {
+      // open_charlock() turns them into gold
+      if (n) warnings.push(['treasure', `${n > 1 ? `${n} ${label}s are` : `The ${label} is`} placed, but Open Charlock turns quest items into Gold.`]);
+      continue;
+    }
+    if (!n) warnings.push(['treasure', `There is no ${label} anywhere`
+      + (D.QUEST_ITEMS.includes(item) ? ": the Rainbow Drop can't be made (unless Open Charlock is on)." : '.')]);
+    else if (n > 1) warnings.push(['treasure', `There are ${n} ${label}s; the game only has one.`]);
   }
 
   // hero
@@ -553,6 +593,15 @@ export function validate() {
     if (used > NL.TEXT_SPACE) errors.push(['npcs', `The dialog text is ${used - NL.TEXT_SPACE} bytes too long to fit in the ROM (${used} / ${NL.TEXT_SPACE}).`]);
   }
 
+  // key shops: are they all behind locked doors?
+  if (!npcFlags().noKeys) {
+    const entrances = { ...D.VANILLA_ENTRANCES, ...p.town_entrances };
+    const keyShops = npcs().filter(r => [0x0c, 0x0d, 0x0e].includes(r.ctrl) && !r.removed && !r.dragonlord);
+    if (keyShops.length && !keyShops.some(r => NL.talkableWithoutKeys(r, entrances)))
+      warnings.push(['npcs', `Every key shop is behind a locked door (${keyShops.map(r => NL.npcLabel(r)).join('; ')}), so Magic Keys can only come from chests. `
+        + "Turn on \"Don't Require Magic Keys\" or move a key shop if that's not what you want."]);
+  }
+
   // princess
   if (randomPrincess() && !TR.princessSpot(p.princess))
     errors.push(['treasure', "The princess is somewhere Random Princess Location can't put her. Move her on the Treasure tab."]);
@@ -573,6 +622,23 @@ export function validate() {
     if (new Set(list).size !== list.length) errors.push(['shops', `${D.SHOPS[k]} lists an item twice.`]);
   }
   if (items > D.SHOP_TOTAL_ITEMS) errors.push(['shops', `The shops have ${items} items in total; the game has room for ${D.SHOP_TOTAL_ITEMS}.`]);
+  const shopKeys = Object.keys(p.shops.weapon_shops);
+  shopKeys.forEach((a, i) => shopKeys.slice(i + 1).forEach(b => {
+    const la = p.shops.weapon_shops[a], lb = p.shops.weapon_shops[b];
+    if (la.length && eq([...la].sort(), [...lb].sort())) warnings.push(['shops', `${D.SHOPS[a]} and ${D.SHOPS[b]} sell the same items.`]);
+  }));
+
+  // flags
+  for (const f of pendingFlags())
+    errors.push(['settings', `"${f.name}" is ${f.options ? `"${f.options[getFlag(f)]}"` : 'Maybe'}: press "Roll" on the Settings & Flags tab to decide it, so everyone who uses this file gets the same game.`]);
+  for (const f of allFlagDefs()) {
+    const k = flagValueNeeded(f);
+    if (!k) continue;
+    const v = p.flag_values[k];
+    if (v === undefined || !flagValueOk(k, v)) errors.push(['settings', `"${f.name}" needs a number: press "Roll" on the Settings & Flags tab or type one.`]);
+    else if (k === 'max_keys' && v < minKeys(p))
+      warnings.push(['settings', `The hero can carry at most ${v} Magic Key${v === 1 ? '' : 's'}; with these flags the randomizer's Random Key Carry gives at least ${minKeys(p)}.`]);
+  }
 
   return { errors, warnings, mapSize: size };
 }

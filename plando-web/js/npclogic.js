@@ -155,6 +155,42 @@ export function textUsed(npcs) {
   return n;
 }
 
+/* ---- locked doors ---- */
+
+// town tile set: water, block, the two signs and counters can't be walked on
+const BLOCKED_TILES = [2, 4, 12, 13, 15];
+const DOOR_TILE = 11, COUNTER_TILE = 15;
+
+/**
+ * Can the hero talk to an NPC without opening a locked door? In a town the
+ * hero starts at its entrance (entrances: {town: {x, y}}, the plando's
+ * town_entrances; the original ones for towns not in it); in Tantegel at its
+ * gates. The hero talks to the NPC next to him, or across a counter.
+ */
+export function talkableWithoutKeys(r, entrances) {
+  const a = NPC_AREAS[r.area];
+  if (!a || !['tantegel', 'kol', 'brecconary', 'garinham', 'cantlin', 'rimuldar'].includes(a.key)) return true;
+  const tile = (x, y) => (x >= 0 && y >= 0 && x < a.w && y < a.h ? parseInt(a.rows[y][x], 16) : null);
+  const seen = new Set();
+  const todo = [];
+  if (a.key === 'tantegel') {
+    for (let x = 0; x < a.w; x++) for (let y = 0; y < a.h; y++)
+      if (x === 0 || y === 0 || x === a.w - 1 || y === a.h - 1) todo.push([x, y]);
+  } else {
+    todo.push([entrances[a.key].x, entrances[a.key].y]);
+  }
+  while (todo.length) {
+    const [x, y] = todo.pop();
+    const t = tile(x, y);
+    if (t === null || seen.has(x + ',' + y) || BLOCKED_TILES.includes(t) || t === DOOR_TILE) continue;
+    seen.add(x + ',' + y);
+    todo.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+  }
+  if (seen.has(r.x + ',' + r.y)) return true;
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => seen.has(`${r.x + dx},${r.y + dy}`)
+    || (tile(r.x + dx, r.y + dy) === COUNTER_TILE && seen.has(`${r.x + 2 * dx},${r.y + 2 * dy}`)));
+}
+
 /** Where NPC areas are labelled in messages */
 export const areaLabel = r => NPC_AREAS[r.area] ? NPC_AREAS[r.area].label : 'Tantegel (after the Dragonlord)';
 export const npcLabel = r => {

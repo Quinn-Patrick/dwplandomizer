@@ -979,7 +979,10 @@ void map_generate_terrain(dw_rom *rom)
 
     check_keys(rom);
 
-    if (SMALL_MAP(rom)) {
+    if (rom->map.plando_size) {
+        printf("Generating a plando map of size %d\n", rom->map.plando_size);
+        rom->map.size = rom->map.plando_size;
+    } else if (SMALL_MAP(rom)) {
         printf("Generating a small map\n");
         rom->map.size = 90;
     } else if (VERY_SMALL_MAP(rom)) {

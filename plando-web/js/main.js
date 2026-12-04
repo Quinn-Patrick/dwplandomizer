@@ -25,7 +25,7 @@ const TABS = [
   ['enemies', 'Enemies', enemiesTab, 'enemies'],
   ['encounters', 'Encounters', encountersTab, null],
   ['music', 'Music', musicTab, null],
-  ['settings', 'Settings & Flags', settingsTab, null],
+  ['settings', 'Settings & Flags', settingsTab, 'settings'],
   ['generate', 'Generate ROM', generateTab, null],
 ];
 

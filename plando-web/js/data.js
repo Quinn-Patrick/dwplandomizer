@@ -131,7 +131,9 @@ export const MUSIC_EVENTS = {
   after_rainbow_bridge: ['After the Rainbow Bridge appears', 'overworld'],
 };
 // the Fairy Flute's songs (common/flute_music.c)
-export const FLUTE_SONGS = Object.fromEntries([
+// FLUTE_SONGS (below) in the order the randomizer stores them; this is the
+// order of flute_song_names in common/flute_music.c
+const FLUTE_SONG_LIST = [
   ["original", "Original"],
   ["megalovania_v2", "Megalovania v2"],
   ["imperial_march_v2", "Imperial March v2"],
@@ -201,7 +203,10 @@ export const FLUTE_SONGS = Object.fromEntries([
   ["smurfs", "Smurfs"],
   ["smb1_fanfare", "SMB1 Fanfare"],
   ["jurassic_park", "Jurassic Park"]
-]);
+];
+// for menus: the original first, then alphabetical
+export const FLUTE_SONGS = Object.fromEntries([FLUTE_SONG_LIST[0],
+  ...FLUTE_SONG_LIST.slice(1).sort((a, b) => a[1].localeCompare(b[1], 'en', { sensitivity: 'base' }))]);
 
 export function vanillaMusic() {
   const m = { maps: { ...VANILLA_MAP_MUSIC } };
@@ -249,6 +254,9 @@ export const ITEMS = {
   gold: 'Gold',
 };
 export const QUEST_ITEMS = ['silver_harp', 'staff_of_rain', 'stones_of_sunlight', 'erdricks_token'];
+// Items there should be exactly one of: the quest items and the randomizer's
+// other key items
+export const UNIQUE_ITEMS = ['erdricks_sword', 'erdricks_armor', 'fairy_flute', 'death_necklace', ...QUEST_ITEMS];
 export const SEARCH_SPOTS = { overworld: 'Overworld search spot', kol: 'Kol (9, 6)', hauksness: 'Hauksness (18, 12)' };
 // Treasure guards use the 5 spare entries of the fixed encounter table.
 // Hauksness's search spot already has a fixed encounter.
@@ -297,6 +305,16 @@ export function applyRandomizerDefaults(p) {
   });
   Object.assign(p.player.spell_costs, REMAKE_SPELL_COSTS);
 }
+// Normalized Monster XP/Gold: [min XP, max XP, min gold, max gold] for slime..red
+// dragon (common/dwr.c normalized_enemy_drops())
+export const NORMALIZED_DROPS = [[1, 2, 2, 4], [1, 4, 2, 8], [2, 5, 4, 10], [3, 6, 6, 12], [6, 11, 12, 22],
+  [9, 15, 15, 25], [11, 18, 17, 28], [12, 21, 18, 32], [14, 24, 18, 30], [13, 23, 22, 38], [15, 26, 19, 33],
+  [20, 34, 34, 57], [20, 34, 36, 61], [23, 39, 36, 60], [30, 48, 45, 72], [36, 56, 53, 83], [200, 300, 5, 7],
+  [35, 55, 56, 88], [40, 64, 62, 98], [43, 69, 70, 113], [47, 75, 89, 142], [47, 75, 77, 123], [56, 88, 88, 138],
+  [54, 84, 90, 140], [250, 380, 7, 11], [1, 69, 600, 700], [65, 101, 125, 194], [64, 98, 104, 159],
+  [70, 110, 115, 181], [75, 119, 122, 194], [97, 163, 115, 193], [100, 170, 161, 274], [90, 140, 139, 216],
+  [95, 155, 121, 197], [140, 240, 117, 200], [120, 205, 115, 196], [135, 230, 119, 203], [260, 400, 106, 163]];
+
 // Fields whose randomizer default differs from the original game
 export const RANDO_DEFAULT_FIELDS = ['enemies.*.hp', 'enemies.*.xp', 'enemies.*.gold', 'player.spell_costs.*'];
 
@@ -340,8 +358,12 @@ export const FIXED_ENCOUNTERS = {
 // plando's own "Dragonlord Can't Run" (common/dwr.h PLANDO_DEFAULT_FLAGS)
 export const DEFAULT_FLAGS = 'IVIAAVCEKACAAAAAAAAACEAUAAQBAAAAABYCAAAA';
 
-// Non-random flags that work in plando mode. [byte, shift, bits]
-// kind 'check': value 1 = on. kind 'select': options value -> label
+// Flags that work in plando mode. [byte, shift, bits]
+// Checkboxes: value 1 = on, 2 = "maybe" (rolled by the Settings tab's Roll
+// button, as the randomizer does when it makes a seed), unless noMaybe.
+// Menus: options value -> label. oneOf: the "One of the above" value and the
+// values it picks from (update_flags() in common/dwr.c).
+// value: the flag (at that value, or on) needs a number in "flag_values".
 export const FLAG_GROUPS = [
   ['Gameplay', [
     { name: 'Enable Menu Wrapping', byte: 3, shift: 6, desc: 'This enables cursor wrapping in menus.' },
@@ -351,23 +373,30 @@ export const FLAG_GROUPS = [
     { name: 'Permanent Repel', byte: 4, shift: 4, desc: 'REPEL will always be active.' },
     { name: 'Permanent Torch', byte: 4, shift: 2, desc: 'At least a 3x3 area will always be lit in dungeons.' },
     { name: 'Alternate Running Algorithm', byte: 4, shift: 0, desc: 'The run blocking multiplier will depend on where you are.' },
-    { name: "Dragonlord Can't Run", byte: 12, shift: 0, desc: "Neither of the Dragonlord's forms can run away from battle (his 2nd form running away breaks the game; his 1st form running is just annoying). Plando only; on by default." },
+    { name: "Dragonlord Can't Run", byte: 12, shift: 0, noMaybe: true, desc: "Neither of the Dragonlord's forms can run away from battle (his 2nd form running away breaks the game; his 1st form running is just annoying). Plando only; on by default." },
     { name: 'Scared Metal Slimes', byte: 6, shift: 4, desc: 'Metal Slimes will always have a chance to run.' },
     { name: 'Scaled Metal Slime XP', byte: 6, shift: 2, desc: 'Metal Slime XP will depend on your current level (also caps it at 255).' },
-    { name: 'Stair Shuffle', byte: 2, shift: 2, desc: 'Choose where each dungeon staircase leads, on the Stairs tab.' },
-    { name: 'Random Princess Location', byte: 21, shift: 0, desc: 'Choose where Gwaelin is held, on the Treasure tab.' },
+    { name: 'Stair Shuffle', byte: 2, shift: 2, noMaybe: true, desc: 'Choose where each dungeon staircase leads, on the Stairs & Entrances tab.' },
+    { name: 'Random Princess Location', byte: 21, shift: 0, noMaybe: true, desc: 'Choose where Gwaelin is held, on the Treasure tab.' },
     { name: 'Easy Charlock', byte: 10, shift: 6, desc: 'Make it slightly easier to run from high level monsters.' },
     { name: 'Magic Herbs', byte: 16, shift: 0, desc: 'Make herbs refill MP rather than HP.' },
     { name: 'Charlock Inn', byte: 15, shift: 6, desc: "A comfy bed and breakfast at the Dragonlord's." },
     { name: 'Discardable Flute', byte: 18, shift: 3, desc: 'The flute can be dropped when finding a new item with a full inventory.' },
     { name: 'DL1 Crits', byte: 17, shift: 2, desc: "Allow excellent moves against the Dragonlord's 1st form." },
     { name: 'DL2 Crits', byte: 17, shift: 0, desc: "Allow excellent moves against the Dragonlord's 2nd form." },
-    { name: 'Crit Chance', byte: 17, shift: 4, bits: 3, options: { 0: 'Never (0%)', 1: 'Vanilla (1/32)', 2: 'Double (1/16)', 3: 'Always (100%)', 5: 'AG/256' } },
-    { name: 'Run Mechanics', byte: 21, shift: 5, bits: 3, options: { 0: 'DW I', 3: 'Safer DW I', 1: 'DW II', 2: 'DW IV', 4: 'Costs XP' } },
-    { name: 'Bonk Damage', byte: 18, shift: 5, bits: 3, options: { 0: 'None', 1: '1 HP', 2: '2 HP', 3: '20 HP', 4: 'Instakill', 6: 'Current HP / 2' } },
-    { name: 'Flute Is For', byte: 18, shift: 1, bits: 2, options: { 0: 'Golem', 1: 'All but DL2', 2: 'All' } },
-    { name: 'Gold Chest Contents', byte: 21, shift: 2, bits: 3, options: { 0: '500-755 G', 1: '5-20 G', 2: '120 G', 4: '560-815 G' } },
-    { name: 'Build Options', byte: 24, shift: 2, bits: 3, options: { 0: 'Unchanged', 1: 'Vanilla', 2: 'No builds', 3: 'All builds' } },
+    { name: 'Random Key Carry', byte: 19, shift: 0, value: 'max_keys', desc: 'The most Magic Keys the hero can carry is a random number (normally 6).' },
+    { name: 'Random Herb Carry', byte: 23, shift: 2, value: 'max_herbs', desc: 'The most herbs the hero can carry is a random number (normally 6).' },
+    { name: 'Crit Chance', byte: 17, shift: 4, bits: 3, value: 'crit_chance', valueAt: 4, oneOf: [6, [0, 1, 2, 3, 4, 5]],
+      options: { 0: 'Never (0%)', 1: 'Vanilla (1/32)', 2: 'Double (1/16)', 3: 'Always (100%)', 4: 'Random', 5: 'AG/256', 6: 'One of the above' } },
+    { name: 'Run Mechanics', byte: 21, shift: 5, bits: 3, oneOf: [7, [0, 1, 2, 3, 4]],
+      options: { 0: 'DW I', 3: 'Safer DW I', 1: 'DW II', 2: 'DW IV', 4: 'Costs XP', 7: 'Random (one of the above)' } },
+    { name: 'Bonk Damage', byte: 18, shift: 5, bits: 3, value: 'bonk_damage', valueAt: 5, oneOf: [7, [0, 1, 2, 3, 4, 5, 6]],
+      options: { 0: 'None', 1: '1 HP', 2: '2 HP', 3: '20 HP', 4: 'Instakill', 5: 'Random (0-80)', 6: 'Current HP / 2', 7: 'One of the above' } },
+    { name: 'Flute Is For', byte: 18, shift: 1, bits: 2, oneOf: [3, [0, 1, 2]], options: { 0: 'Golem', 1: 'All but DL2', 2: 'All', 3: 'One of the above' } },
+    { name: 'Gold Chest Contents', byte: 21, shift: 2, bits: 3, oneOf: [5, [0, 1, 2, 3, 4]], randomGold: 3,
+      options: { 0: '500-755 G', 1: '5-20 G', 2: '120 G', 4: '560-815 G', 3: 'Random (1-2000 G)', 5: 'One of the above' } },
+    { name: 'Build Options', byte: 24, shift: 2, bits: 3, oneOf: [4, [0, 1, 2, 3]],
+      options: { 0: 'Unchanged', 1: 'Vanilla', 2: 'No builds', 3: 'All builds', 4: 'One of the above' } },
   ]],
   ['Shortcuts & goals', [
     { name: 'Fast Text', byte: 7, shift: 6, desc: 'All text will progress much faster.' },

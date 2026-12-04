@@ -139,6 +139,13 @@ typedef struct dw_plando {
     /* town entrances: an index in town_entrances (dwr.c), or PLANDO_UNSET */
     int town_entrance[6];
 
+    /* "flag_values": the numbers random-valued flags would pick
+     * (PLANDO_UNSET = not given, the flag is turned off) */
+    int crit_chance;                        /* 1 in 1, 2, 4, 8, 16 or 32 */
+    int bonk_damage;                        /* 0-80 */
+    int max_keys;                           /* 1-9 */
+    int max_herbs;                          /* 0-9 */
+
     /* encounters */
     BOOL has_zone[PLANDO_ZONE_COUNT];
     uint8_t zones[PLANDO_ZONE_COUNT][5];
@@ -198,6 +205,10 @@ BOOL plando_apply_guards(dw_rom *rom);
 #define PLANDO_MAP_SMALL       0x01  /* the randomizer's Small Map */
 #define PLANDO_MAP_VERY_SMALL  0x02  /* Very Small Map */
 #define PLANDO_MAP_BIG_SWAMP   0x04  /* Big Swamp */
+#define PLANDO_MAP_TINY        0x08  /* even less land (plando only) */
+#define PLANDO_MAP_MICRO       0x10  /* the least land (plando only) */
+#define PLANDO_MAP_TINY_SIZE   40
+#define PLANDO_MAP_MICRO_SIZE  25
 const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi, int options);
 
 /**

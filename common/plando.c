@@ -1206,6 +1206,40 @@ static void parse_town_entrances(pctx *c, const json_value *v)
 }
 
 /**
+ * "flag_values": the numbers that random-valued flags pick: "crit_chance"
+ * (Crit Chance "Random": 1 in 1, 2, 4, 8, 16 or 32), "bonk_damage" (Bonk
+ * Damage "Random (0-80)"), "max_keys" (Random Key Carry) and "max_herbs"
+ * (Random Herb Carry). Each is only used when its flag is set to it.
+ */
+static void parse_flag_values(pctx *c, const json_value *v)
+{
+    static const char *const keys[] = {
+        "crit_chance", "bonk_damage", "max_keys", "max_herbs"
+    };
+    dw_plando *p = c->p;
+    const json_value *e;
+    int n;
+
+    if (!expect_type(c, v, JSON_OBJECT, "\"flag_values\""))
+        return;
+    check_keys(c, v, "\"flag_values\"", keys, 4);
+    if ((e = json_get(v, "crit_chance"))
+            && get_int(c, e, "\"crit_chance\"", 1, 32, &n)) {
+        if (n & (n - 1))
+            perr(c, e, "\"crit_chance\" should be 1, 2, 4, 8, 16 or 32 "
+                    "(a 1 in that many chance), not %d", n);
+        else
+            p->crit_chance = n;
+    }
+    if ((e = json_get(v, "bonk_damage")))
+        get_int(c, e, "\"bonk_damage\"", 0, 80, &p->bonk_damage);
+    if ((e = json_get(v, "max_keys")))
+        get_int(c, e, "\"max_keys\"", 1, 9, &p->max_keys);
+    if ((e = json_get(v, "max_herbs")))
+        get_int(c, e, "\"max_herbs\"", 0, 9, &p->max_herbs);
+}
+
+/**
  * "princess": { "map": ..., "x": ..., "y": ... }, where Gwaelin is held. It
  * must be one of the places Random Princess Location can put her, which is
  * checked in random_princess_location().
@@ -1540,7 +1574,8 @@ dw_plando *plando_parse(const char *text)
     static const char *const keys[] = {
         "format", "version", "name", "flags", "seed", "world", "treasures",
         "enemies", "fixed_encounters", "player", "shops", "encounters",
-        "stairs", "npcs", "princess", "music", "town_entrances"
+        "stairs", "npcs", "princess", "music", "town_entrances",
+        "flag_values"
     };
     char err[256];
     json_value *root, *v;
@@ -1585,6 +1620,7 @@ dw_plando *plando_parse(const char *text)
     p->flute_song = PLANDO_UNSET;
     for (i=0; i < 6; i++)
         p->town_entrance[i] = PLANDO_UNSET;
+    p->crit_chance = p->bonk_damage = p->max_keys = p->max_herbs = PLANDO_UNSET;
     strcpy(p->name, "Plando");
 
     if (!expect_type(&c, root, JSON_OBJECT, "The plando file")) {
@@ -1643,6 +1679,8 @@ dw_plando *plando_parse(const char *text)
         parse_music(&c, v);
     if ((v = json_get(root, "town_entrances")))
         parse_town_entrances(&c, v);
+    if ((v = json_get(root, "flag_values")))
+        parse_flag_values(&c, v);
 
     json_free(root);
     if (c.errors) {
@@ -1710,11 +1748,13 @@ void plando_sanitize_flags(dw_rom *rom)
     clear_field_if(&f[17], 0x0c, 2, 3);
     clear_field_if(&f[17], 0x03, 0, 2);   /* crit DL2 */
     clear_field_if(&f[17], 0x03, 0, 3);
-    if (CRIT_CHANCE(rom) == 4 || CRIT_CHANCE(rom) >= 6) {
-        /* random crit chance becomes vanilla */
+    if ((CRIT_CHANCE(rom) == 4 && rom->plando->crit_chance == PLANDO_UNSET)
+            || CRIT_CHANCE(rom) >= 6) {
+        /* random crit chance becomes vanilla, unless "flag_values" says */
         f[17] = (f[17] & ~0x70) | 0x10;
     }
-    clear_field_if(&f[18], 0xe0, 5, 5);   /* damage bonks: random amount */
+    if (rom->plando->bonk_damage == PLANDO_UNSET)
+        clear_field_if(&f[18], 0xe0, 5, 5);   /* damage bonks: random amount */
     clear_field_if(&f[18], 0xe0, 5, 7);
     clear_field_if(&f[18], 0x18, 3, 2);   /* discardable flute */
     clear_field_if(&f[18], 0x18, 3, 3);
@@ -1728,9 +1768,13 @@ void plando_sanitize_flags(dw_rom *rom)
         clear_field_if(&f[23], 0xc0 >> (i*2), 6 - i*2, 2);
         clear_field_if(&f[23], 0xc0 >> (i*2), 6 - i*2, 3);
     }
-    f[19] &= ~0x03;  /* max keys: random */
+    /* max keys and max herbs: random, unless "flag_values" says how many */
+    if (MAX_KEYS(rom) != 1 || rom->plando->max_keys == PLANDO_UNSET)
+        f[19] &= ~0x03;
     f[20] &= ~0x30;  /* summer sale chance */
-    f[23] &= ~0x0f;  /* max herbs: random, random spell costs */
+    if (MAX_HERBS(rom) != 1 || rom->plando->max_herbs == PLANDO_UNSET)
+        f[23] &= ~0x0c;
+    f[23] &= ~0x03;  /* random spell costs */
     if (DWX_RUN_MECHANICS(rom) >= 5)
         f[21] &= ~0xe0;
     if (CHEST_GOLD_AMOUNT(rom) == 3 || CHEST_GOLD_AMOUNT(rom) >= 5)
@@ -2518,6 +2562,10 @@ const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi, int options)
         rom->flags[13] |= 0x40;
     else if (options & PLANDO_MAP_VERY_SMALL)
         rom->flags[13] |= 0x80;
+    else if (options & PLANDO_MAP_TINY)
+        map->plando_size = PLANDO_MAP_TINY_SIZE;
+    else if (options & PLANDO_MAP_MICRO)
+        map->plando_size = PLANDO_MAP_MICRO_SIZE;
     if (options & PLANDO_MAP_BIG_SWAMP)
         rom->flags[10] |= 0x01;
     map->chest_access = rom->chest_access;

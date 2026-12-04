@@ -47,7 +47,10 @@ export function render(container) {
     el('h3', { text: 'Prices' }),
     el('div', { class: 'buttons' }, revertButton('Revert all prices', [['shops', 'prices']], () => render(root)),
       randomButton('Random prices', "Random prices for all equipment, as the randomizer's Random Weapon Prices flag makes them",
-        'Replace every price with a random one?', () => { R.randomPrices(state.plando); changed('shops'); render(root); })),
+        'Replace every price with a random one?', () => { R.randomPrices(state.plando); changed('shops'); render(root); }),
+      randomButton('Summer Sale', "35-65% off each of the prices below (each one different), as the randomizer's Summer Sale flag does. "
+        + 'Use it after Random prices to have both, as in the randomizer.',
+        'Take 35-65% off every price?', () => { R.summerSale(state.plando); changed('shops'); render(root); })),
     el('table', { class: 'grid-table' },
       el('tr', {}, el('th', { text: 'Equipment' }), el('th', { text: 'Price (G)' })),
       ...Object.entries(D.EQUIPMENT).map(([k, label]) => el('tr', {},

@@ -198,3 +198,10 @@ button.random { border-style: dashed; border-color: var(--random); color: var(--
 button.random:hover:not(:disabled) { background: var(--random-light); }
 .random-opt { font-size: 12.5px; display: inline-flex; align-items: center; gap: 0.2em; color: var(--muted); }
 .buttons select.random-speed { font-size: 12.5px; }
+
+/* Settings: maybe flags and flag values */
+.flag.pending { outline: 2px dashed #b9770e; outline-offset: 2px; }
+button.maybe { margin-left: 0.3em; font-weight: bold; }
+button.maybe.on { background: #b9770e; color: #fff; border-color: #b9770e; }
+.flag-value { margin-left: 0.5em; white-space: nowrap; }
+.roll { margin: 0.8em 0 0.4em; }

@@ -607,6 +607,54 @@ def main():
         normal = sum(r.count("S") for r in random_map())
         swamp = sum(r.count("S") for r in random_map("big_swamp"))
         check("Big Swamp makes more swamp", swamp > 2 * normal, f"{normal} vs {swamp}")
+        small = [sum(sum(ch != "W" for r in random_map(o) for ch in r) for _ in range(1))
+                 for o in ("very_small", "tiny", "micro")]
+        check("random maps: tiny and micro maps have even less land", small[0] > small[1] > small[2] > 300, str(small))
+        for size in ("tiny", "micro"):
+            random_map(size)
+            p = copy.deepcopy(base)
+            p["world"] = json.load(open(os.path.join(tmp, "map.json")))["world"]
+            code, out, crc, made = generate(binary, rom, p, tmp)
+            check(f"a {size} random map makes a ROM", code == 0 and made, out)
+
+        # flag values: the numbers random-valued flags pick
+        CRIT_RANDOM = flags_with(17, 0x70, 0x40)
+        BONK_RANDOM = flags_with(18, 0xe0, 0xa0, CRIT_RANDOM)
+        CARRY = flags_with(23, 0x0c, 0x04, flags_with(19, 0x03, 0x01, BONK_RANDOM))
+        p = copy.deepcopy(base)
+        p["flags"] = CARRY
+        p["flag_values"] = {"crit_chance": 8, "bonk_damage": 37, "max_keys": 4, "max_herbs": 0}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("flag values make a ROM", code == 0 and made, out)
+        if made:
+            check("crit chance 1 in 8", fixed(made, 0xe625) == 7, fixed(made, 0xe625))
+            check("bonk damage 37", b"\xa5\xc5\x38\xe9\x25\xb0\x02" in made
+                  and made[16 + 0x31e9:16 + 0x31eb] == b"\xea\xea")
+            check("4 keys at most", fixed(made, 0xd80e) == 4 and fixed(made, 0xe22d) == 4)
+            check("no herbs", fixed(made, 0xd6fa) == 0 and fixed(made, 0xe249) == 0)
+        p = copy.deepcopy(base)
+        p["flags"] = CARRY
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("random-valued flags without flag values make a ROM", code == 0 and made, out)
+        if made:
+            check("... and are off (crit chance as in the original game)", fixed(made, 0xe625) == fixed(full_rom, 0xe625)
+                  and fixed(made, 0xd80e) == fixed(full_rom, 0xd80e) and fixed(made, 0xd6fa) == fixed(full_rom, 0xd6fa)
+                  and made[16 + 0x31e9:16 + 0x31eb] == full_rom[16 + 0x31e9:16 + 0x31eb])
+        p = copy.deepcopy(base)
+        p["flag_values"] = {"max_keys": 3}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("a flag value without its flag is not used", code == 0 and made
+              and fixed(made, 0xd80e) == fixed(full_rom, 0xd80e), out)
+        for name, value in [("a crit chance that isn't a power of 2", {"crit_chance": 3}),
+                            ("bonk damage over 80", {"bonk_damage": 81}),
+                            ("a key carry of 0", {"max_keys": 0}),
+                            ("a herb carry of 10", {"max_herbs": 10}),
+                            ("an unknown flag value", {"max_gold": 5})]:
+            p = copy.deepcopy(base)
+            p["flags"] = CARRY
+            p["flag_values"] = value
+            code, out, crc, made = generate(binary, rom, p, tmp)
+            check(f"rejected: {name}", code != 0 and not made, out)
 
         good = [
             ("strength 202 with the Death Necklace", with_stats(base, str=202)),

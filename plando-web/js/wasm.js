@@ -72,7 +72,9 @@ export async function randomMap({ size = 'normal', bigSwamp = false } = {}) {
   const seed = new Uint32Array(2);
   crypto.getRandomValues(seed);
   out = []; err = [];
-  const options = (size === 'small' ? 1 : size === 'very_small' ? 2 : 0) | (bigSwamp ? 4 : 0);
+  // the randomizer's "Random" map size: normal, small or very small
+  if (size === 'random') size = ['normal', 'small', 'very_small'][seed[0] % 3];
+  const options = { small: 1, very_small: 2, tiny: 8, micro: 16 }[size] | (bigSwamp ? 4 : 0);
   const json = M.ccall('plando_random_map', 'string', ['number', 'number', 'number'], [seed[0], seed[1], options]);
   if (!json) throw new Error('The map generator failed.');
   return JSON.parse(json);

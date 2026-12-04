@@ -23,7 +23,7 @@ static void print_usage(const char *command)
             "are always off.\n");
     printf("  -s sprite  The player sprite to use (default: Loto, the normal hero)\n");
     printf("\n");
-    printf("%s --random-map <seed> <output_file> [small|very_small] [big_swamp]\n", command);
+    printf("%s --random-map <seed> <output_file> [small|very_small|tiny|micro] [big_swamp]\n", command);
     printf("  Writes a plando file with a random world map (and nothing else).\n");
     printf("  The options are the randomizer's map size and Big Swamp options.\n");
     printf("\n");
@@ -88,6 +88,10 @@ int main(int argc, char **argv)
                 options |= PLANDO_MAP_SMALL;
             else if (!strcmp(argv[i], "very_small"))
                 options |= PLANDO_MAP_VERY_SMALL;
+            else if (!strcmp(argv[i], "tiny"))
+                options |= PLANDO_MAP_TINY;
+            else if (!strcmp(argv[i], "micro"))
+                options |= PLANDO_MAP_MICRO;
             else if (!strcmp(argv[i], "big_swamp"))
                 options |= PLANDO_MAP_BIG_SWAMP;
             else {

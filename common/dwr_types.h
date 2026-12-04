@@ -300,6 +300,7 @@ typedef struct {
     uint8_t *encoded;
     uint8_t *flags;
     int size;
+    int plando_size;  /* the plando's Tiny and Micro maps; 0 = use the flags */
     dw_map_meta *meta;
     dw_warp *warps_from;
     dw_warp *warps_to;

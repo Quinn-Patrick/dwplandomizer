@@ -239,6 +239,14 @@ export function render(container) {
             changed('npcs');
             render(root);
           } }),
+        el('button', { type: 'button', class: 'small', text: 'Original dialog', title: 'Put all the dialog back to the original text (vendors and the Dragonlord stay)',
+          disabled: !Object.keys(N().dialog).length,
+          onclick: () => {
+            if (!confirm(`Put all the dialog back to the original text (${Object.keys(N().dialog).length} changed entr${Object.keys(N().dialog).length === 1 ? 'y' : 'ies'})?`)) return;
+            state.plando.npcs.dialog = {};
+            changed('npcs');
+            render(root);
+          } }),
         randomButton('Random vendors', "Shuffle which NPC runs each vendor, as the randomizer's Shuffle Vendors flag does",
           'Shuffle every vendor to a random NPC?',
           () => { R.randomVendors(state.plando); changed('npcs'); render(root); }),

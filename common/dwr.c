@@ -2847,8 +2847,8 @@ static void crit_changes(dw_rom *rom)
         vpatch(rom, 0xe625, 1, 0x0f);
     if(CRIT_CHANCE(rom) == 3)
         vpatch(rom, 0xe625, 1, 0x00);
-    if(CRIT_CHANCE(rom) == 4)
-        vpatch(rom, 0xe625, 1, mt_rand(0, 0x1f));
+    if(CRIT_CHANCE(rom) == 4) /* a plando's 1 in N: the low log2(N) bits */
+        vpatch(rom, 0xe625, 1, rom->plando ? rom->plando->crit_chance - 1 : mt_rand(0, 0x1f));
     if(CRIT_CHANCE(rom) == 5) // AG/256
         vpatch(rom, 0xe624, 3, 0xc5, 0xc9, 0xb0); // CMP 0xC9, BCE __ (if value at 0x95 (RNG) >= value at 0xC9 (AG), we don't crit: change original BNE to a BCS, but go to the same location)
 }
@@ -3632,7 +3632,7 @@ void max_herbs(dw_rom *rom)
         return;
     printf("6 herbs? How about something else...\n");
 
-    n = mt_rand(0, 9);
+    n = rom->plando ? rom->plando->max_herbs : mt_rand(0, 9);
 
     vpatch(rom, 0xd6fa, 1, n);
     vpatch(rom, 0xe249, 1, n);
@@ -3651,7 +3651,9 @@ void max_keys(dw_rom *rom)
         return;
     printf("6 keys? How about something else...\n");
 
-    if(STAIR_SHUFFLE(rom) && SHORT_CHARLOCK(rom) && RANDOM_PRINCESS_LOC(rom))
+    if (rom->plando)
+        n = rom->plando->max_keys;
+    else if(STAIR_SHUFFLE(rom) && SHORT_CHARLOCK(rom) && RANDOM_PRINCESS_LOC(rom))
         n = mt_rand(5, 9);
     else if(STAIR_SHUFFLE(rom) && SHORT_CHARLOCK(rom))
         n = mt_rand(4, 9);

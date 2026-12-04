@@ -2,12 +2,16 @@
 // buttons. Each function mirrors the C code named in its comment and changes
 // the plando it is given. The random numbers come from the browser, so the
 // results never match a randomizer seed.
+//
+// A button sets everything in its part of the plando to something the
+// randomizer could make: values the randomizer doesn't randomize go back to
+// its defaults (opts.defaults, the editor's default plando).
 
 import * as D from './data.js';
 import * as ST from './stairs.js';
 import * as TR from './treasure.js';
 import * as NL from './npclogic.js';
-import { clone } from './util.js';
+import { clone, base32Decode, base32Encode } from './util.js';
 
 /* ---- random numbers (common/mt19937-64.c) ---- */
 
@@ -322,7 +326,18 @@ export function randomPrices(p) {
   for (const k of Object.keys(D.EQUIPMENT)) p.shops.prices[k] = polyfit(randDouble(1, 15), 'wpn_price');
 }
 
+/** summer_sale(): 35-65% off every equipment price */
+export function summerSale(p) {
+  for (const k of Object.keys(D.EQUIPMENT)) p.shops.prices[k] = Math.floor(p.shops.prices[k] * randDouble(0.35, 0.65));
+}
+
 /* ---- enemies: common/dwr.c, common/chaos.c ---- */
+
+const ENEMY_STATS = ['hp', 'str', 'agi', 'sleep_resist', 'stopspell_resist', 'hurt_resist', 'dodge'];
+/** Sets some of an enemy's fields back to the randomizer's defaults */
+function resetEnemy(p, defaults, k, fields) {
+  for (const f of fields) p.enemies[k][f] = clone(defaults.enemies[k][f]);
+}
 
 const pattern = e => (Object.keys(D.SPELL1_TYPES).indexOf(e.spell1.type) << 6) | (D.SPELL_CHANCES.indexOf(e.spell1.chance) << 4)
   | (Object.keys(D.SPELL2_TYPES).indexOf(e.spell2.type) << 2) | D.SPELL_CHANCES.indexOf(e.spell2.chance);
@@ -330,6 +345,11 @@ function setPattern(e, v) {
   e.spell1 = { type: Object.keys(D.SPELL1_TYPES)[v >> 6 & 3], chance: D.SPELL_CHANCES[v >> 4 & 3] };
   e.spell2 = { type: Object.keys(D.SPELL2_TYPES)[v >> 2 & 3], chance: D.SPELL_CHANCES[v & 3] };
 }
+
+/** Could the randomizer give an enemy (slime..red dragon) this spell pattern? */
+const zonePatternPossible = (v, original) => v === original || v === 0 || ((v & 0x0f) !== 0x0f && (v & 0xf0) !== 0x30);
+/** ... or the Dragonlord's 2nd form (his own spells, maybe Sleep or Healmore at most half the time) */
+const dl2PatternPossible = (v, original) => (v & ~0xb0) === (original & ~0xb0) && (v & original) === original && (v & 0x30) !== 0x30;
 
 /** attack_pattern(): no 75% Sleep, no 75% strong fire breath */
 function attackPattern() {
@@ -339,14 +359,20 @@ function attackPattern() {
   return v;
 }
 
-/** randomize_attack_patterns(): spells and Stopspell resistance of slime..red dragon */
-export function randomPatterns(p) {
+/**
+ * randomize_attack_patterns(): spells and Stopspell resistance of slime..red
+ * dragon. The Dragonlord's 2nd form gets his original spells back if the
+ * randomizer couldn't give him the ones he has.
+ */
+export function randomPatterns(p, { defaults }) {
   ZONE_ENEMIES.forEach((k, i) => {
     const e = p.enemies[k];
     const v = randBool() ? attackPattern() : 0;
     setPattern(e, v);
     e.stopspell_resist = v & 0x33 ? randInt(0, Math.floor(i / 4)) : 15;
   });
+  const dl2 = p.enemies.dragonlord_2, orig = defaults.enemies.dragonlord_2;
+  if (!dl2PatternPossible(pattern(dl2), pattern(orig))) resetEnemy(p, defaults, 'dragonlord_2', ['spell1', 'spell2']);
 }
 
 function nextRank(consistent, st, min, max) {
@@ -358,10 +384,20 @@ function nextRank(consistent, st, min, max) {
  * chaos_enemy_stats() and chaos_zones(): random stats for every enemy, then
  * weaker enemies for the zones around Tantegel, stronger ones for Charlock and
  * the fixed encounters. Returns each enemy's rank for randomDrops().
+ * Everything else about the enemies' stats goes back to the randomizer's
+ * defaults, and so do spells the randomizer couldn't have given them and the
+ * Dragonlord's XP and gold. Other enemies' XP and gold are left alone (see
+ * randomDrops()).
  */
-export function randomEnemyStats(p, { consistent }) {
+export function randomEnemyStats(p, { consistent, defaults }) {
   const st = { x: 0 };
   const ranks = [];
+  for (const k of D.ENEMY_KEYS) resetEnemy(p, defaults, k, ENEMY_STATS);
+  for (const k of ['dragonlord_1', 'dragonlord_2']) resetEnemy(p, defaults, k, ['xp', 'gold']);
+  ZONE_ENEMIES.forEach(k => {
+    const orig = pattern(defaults.enemies[k]);
+    if (!zonePatternPossible(pattern(p.enemies[k]), orig)) resetEnemy(p, defaults, k, ['spell1', 'spell2']);
+  });
   ZONE_ENEMIES.forEach((k, i) => {
     const e = p.enemies[k];
     const hasSpells = pattern(e) !== 0;
@@ -396,7 +432,7 @@ export function randomEnemyStats(p, { consistent }) {
   nextRank(false, st, 38, 40);
   dl1.stopspell_resist = polyfit(st.x, 'mon_ssr');
   // the 2nd form may get Sleep or Healmore, but casts at most half the time
-  let v = pattern(dl2) | (randInt(0, 255) & 0xb0);
+  let v = pattern(defaults.enemies.dragonlord_2) | (randInt(0, 255) & 0xb0);
   if ((v & 0x30) === 0x30) v &= 0xcf;
   setPattern(dl2, v);
   nextRank(false, st, 38, 40);
@@ -429,8 +465,10 @@ export function randomEnemyStats(p, { consistent }) {
 /**
  * chaos_enemy_drops(): random XP and gold. ranks (from randomEnemyStats()) makes
  * them follow how strong each enemy is; without it they follow the game's order.
+ * The Dragonlord's XP and gold go back to the defaults.
  */
-export function randomDrops(p, { consistent, ranks }) {
+export function randomDrops(p, { consistent, ranks, defaults }) {
+  for (const k of ['dragonlord_1', 'dragonlord_2']) resetEnemy(p, defaults, k, ['xp', 'gold']);
   ZONE_ENEMIES.forEach((k, i) => {
     const e = p.enemies[k];
     const st = { x: ranks ? ranks[i] : i + 1 };
@@ -443,8 +481,25 @@ export function randomDrops(p, { consistent, ranks }) {
   });
 }
 
-/** randomize_zones(): the enemies in each zone */
-export function randomZones(p) {
+/**
+ * normalized_enemy_drops() (Normalized Monster XP/Gold): XP and gold within set
+ * limits for each enemy
+ */
+export function normalizedDrops(p, { defaults }) {
+  ZONE_ENEMIES.forEach((k, i) => {
+    const [x0, x1, g0, g1] = D.NORMALIZED_DROPS[i];
+    p.enemies[k].xp = randInt(x0, x1);
+    p.enemies[k].gold = randInt(g0, g1);
+  });
+  for (const k of ['dragonlord_1', 'dragonlord_2']) resetEnemy(p, defaults, k, ['xp', 'gold']);
+}
+
+/**
+ * randomize_zones(): the enemies in each zone. Which zone each dungeon floor
+ * uses goes back to the original (the randomizer never changes it).
+ */
+export function randomZones(p, { defaults }) {
+  p.encounters.dungeons = clone(defaults.encounters.dungeons);
   const charlock = ['werewolf', 'green_dragon', 'starwyvern', 'wizard', 'axe_knight', 'blue_dragon', 'stoneman',
     'armored_knight', 'red_dragon', 'golem'];
   const zones = p.encounters.zones;
@@ -528,4 +583,84 @@ export function randomFluteSong(p) {
 /** random_town_entrances(): each town's entrance is one of its places, at random */
 export function randomTownEntrances(p) {
   for (const [k, list] of Object.entries(D.TOWN_ENTRANCES)) p.town_entrances[k] = { ...list[randInt(0, list.length - 1)] };
+}
+
+/* ---- "maybe" flags and random flag values: update_flags() in common/dwr.c ---- */
+
+const flagBits = f => f.bits || 2;
+/** A flag's value in a plando */
+export function flagOf(p, f) {
+  return (base32Decode(p.flags)[f.byte] >> f.shift) & ((1 << flagBits(f)) - 1);
+}
+function setFlagOf(p, f, v) {
+  const b = base32Decode(p.flags), mask = ((1 << flagBits(f)) - 1) << f.shift;
+  b[f.byte] = (b[f.byte] & ~mask) | ((v << f.shift) & mask);
+  p.flags = base32Encode(b);
+}
+const flagNamed = name => D.FLAG_GROUPS.flatMap(([, defs]) => defs).find(f => f.name === name);
+const isOn = (p, name) => flagOf(p, flagNamed(name)) === 1;
+
+/** Is a flag "maybe", "one of the above" or another value that has to be rolled? */
+export function flagPending(f, v) {
+  if (!f.options) return !f.noMaybe && flagBits(f) === 2 && v === 2;
+  return (f.oneOf && v === f.oneOf[0]) || (f.randomGold !== undefined && v === f.randomGold);
+}
+/** The "flag_values" key a flag uses at this value, or null */
+export function flagValueKey(f, v) {
+  if (!f.value) return null;
+  return (f.valueAt === undefined ? v === 1 : v === f.valueAt) ? f.value : null;
+}
+
+/** The randomizer's choice of each flag value */
+export function randomFlagValue(p, key) {
+  if (key === 'crit_chance') {        // AND #rnd: a 1 in 2^(bits set) chance
+    let n = randInt(0, 31), bits = 0;
+    for (; n; n >>= 1) bits += n & 1;
+    return 1 << bits;
+  }
+  if (key === 'bonk_damage') return randInt(0, 80);
+  if (key === 'max_herbs') return randInt(0, 9);
+  // max_keys(): enough keys for the doors that may be in the way
+  return minKeys(p) + randInt(0, 9 - minKeys(p));
+}
+/** The fewest keys Random Key Carry gives with these flags */
+export function minKeys(p) {
+  const stairs = isOn(p, 'Stair Shuffle') && isOn(p, 'Short Charlock'), princess = isOn(p, 'Random Princess Location');
+  return stairs && princess ? 5 : stairs ? 4 : princess ? 3 : isOn(p, 'Unbreakable Keys') ? 1 : 2;
+}
+
+/**
+ * Rolls every "maybe" and "one of the above" flag, as the randomizer does when
+ * it makes a seed, then any number a flag needs. Random gold chest contents
+ * become a gold amount for every gold chest that doesn't have its own.
+ * Returns what changed, as text.
+ */
+export function rollFlags(p) {
+  const out = [];
+  p.flag_values = p.flag_values || {};
+  for (const f of D.FLAG_GROUPS.flatMap(([, defs]) => defs)) {
+    let v = flagOf(p, f);
+    if (!flagPending(f, v)) continue;
+    if (!f.options) v = randInt(0, 1);
+    else if (f.oneOf && v === f.oneOf[0]) v = f.oneOf[1][randInt(0, f.oneOf[1].length - 1)];
+    if (f.randomGold !== undefined && v === f.randomGold) {
+      const gold = randomGold();
+      let n = 0;
+      for (const c of p.treasures.chests) if (c.item === 'gold' && !c.gold) { c.gold = { ...gold }; n++; }
+      out.push(`${f.name}: ${gold.min}-${gold.max} G (put in ${n} gold chest${n === 1 ? '' : 's'}; the flag is back to its default)`);
+      v = 0;
+    } else {
+      out.push(`${f.name}: ${f.options ? f.options[v] : v ? 'on' : 'off'}`);
+    }
+    setFlagOf(p, f, v);
+  }
+  // numbers for the flags that need one (and don't have one)
+  for (const f of D.FLAG_GROUPS.flatMap(([, defs]) => defs)) {
+    const key = flagValueKey(f, flagOf(p, f));
+    if (key && p.flag_values[key] === undefined) {
+      p.flag_values[key] = randomFlagValue(p, key);
+      out.push(`${f.name}: ${p.flag_values[key]}`);
+    }
+  }
+  return out;
 }
