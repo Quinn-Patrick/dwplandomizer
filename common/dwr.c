@@ -4120,14 +4120,9 @@ void speed_up_harp_and_princess(dw_rom *rom)
 /**
  * Changes the player's starting location and the direction they're facing when entering a town.
  */
-static void random_town_entrances(dw_rom *rom)
-{
-    uint8_t town_index[] = {0, 2, 3, 9, 10, 11}; // Garinham, Kol, Brecconary, Rimuldar, Hauksness, Cantlin. Index in the direction & entrance position tables
-    uint16_t direction = 0x9914 - 0x8000; // Bank 0
-    uint16_t position = 0xf461; // Bank 3
-    uint8_t i;
-
-    uint8_t new_data[][4] = { // Town (using index above), direction, entrance x, entrance y
+/* Random Town Entrances: town (index in the direction & entrance position
+ * tables), direction, entrance x, entrance y. Also used by plando.c. */
+const uint8_t town_entrances[][4] = {
         0,  DIR_RIGHT,  0, 14, // Garinham vanilla
         0,  DIR_UP,    13, 19, // Garinham between weapons & inn
         0,  DIR_LEFT,  19, 12, // Garinham right
@@ -4177,11 +4172,22 @@ static void random_town_entrances(dw_rom *rom)
         11, DIR_RIGHT,  0, 19,
         11, DIR_RIGHT,  0,  9,
         11, DIR_RIGHT,  0,  4
-    };
+};
+const size_t town_entrance_count = sizeof(town_entrances) / sizeof(town_entrances[0]);
+
+static void random_town_entrances(dw_rom *rom)
+{
+    uint8_t town_index[] = {0, 2, 3, 9, 10, 11}; // Garinham, Kol, Brecconary, Rimuldar, Hauksness, Cantlin. Index in the direction & entrance position tables
+    uint16_t direction = 0x9914 - 0x8000; // Bank 0
+    uint16_t position = 0xf461; // Bank 3
+    uint8_t i;
+
+    uint8_t new_data[sizeof(town_entrances) / sizeof(town_entrances[0])][4];
 
     if(!RANDOM_TOWN_ENTRANCES(rom))
         return;
 
+    memcpy(new_data, town_entrances, sizeof(new_data));
     mt_shuffle(new_data, sizeof(new_data) / sizeof(new_data[0]), sizeof(new_data[0]));
 
     // Yes, this does more writes than necessary. But I'm lazy
@@ -4325,6 +4331,8 @@ BOOL apply_stuff_to_rom(dw_rom *rom)
     dwr_menu_wrap(rom);
     npc_guillotine(rom);
     randomize_flute_song(rom);
+    if (plando)
+        plando_apply_music(rom);   /* before the speed hacks change the flute song */
     dwr_speed_hacks(rom);
     open_charlock(rom);
     chaos_mode(rom);
@@ -4362,6 +4370,8 @@ BOOL apply_stuff_to_rom(dw_rom *rom)
     step_counter(rom);
     mask_ow_locations(rom);
     random_town_entrances(rom);
+    if (plando)
+        plando_apply_town_entrances(rom);
 
     modern_spell_names(rom);
     randomize_music(rom);

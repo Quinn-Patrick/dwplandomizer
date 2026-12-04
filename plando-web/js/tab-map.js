@@ -7,6 +7,7 @@ import { tileImage, tileSwatch } from './tiles.js';
 import { encodedMapSize } from './mapencode.js';
 import { selField, revertButton } from './fields.js';
 import { randomMap } from './wasm.js';
+import { mapOptions } from './random.js';
 
 const enemyOpts = Object.fromEntries(D.ZONE_ENEMY_KEYS.map(k => [k, D.ENEMIES[k]]));
 const zoneHue = z => (z * 47) % 360;
@@ -623,7 +624,8 @@ export function render(container) {
       randomBtn.disabled = true;
       setStatus('Generating a random map...');
       try {
-        const world = await randomMap();
+        const world = await randomMap(mapOptions);
+        mapOptions.madeWithBigSwamp = mapOptions.bigSwamp;
         pushUndo();
         Object.assign(W(), world, { charlock_structure: false });
         // what was under each town (for when it moves): the tile its border follows
@@ -642,6 +644,12 @@ export function render(container) {
     } });
   const actions = el('div', { class: 'buttons' },
     randomBtn,
+    el('select', { class: 'random-speed', title: "The randomizer's map size options",
+      onchange: e => { mapOptions.size = e.target.value; } },
+      ...[['normal', 'Normal size'], ['small', 'Small'], ['very_small', 'Very small']].map(([v, t]) =>
+        el('option', { value: v, text: t, selected: mapOptions.size === v }))),
+    el('label', { class: 'random-opt', title: "The randomizer's Big Swamp option: much more swamp. Random growth on the Hero tab then gives the hero Big Swamp's extra early HP." },
+      el('input', { type: 'checkbox', checked: mapOptions.bigSwamp, onchange: e => { mapOptions.bigSwamp = e.target.checked; } }), 'Big Swamp'),
     el('button', { type: 'button', class: 'small', text: 'Revert map to default', onclick: () => {
       if (!confirm('Revert the whole map, all locations and special spots to the default?')) return;
       pushUndo();

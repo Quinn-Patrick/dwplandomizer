@@ -1,4 +1,5 @@
 // Stairs tab: with Stair Shuffle, choose where each dungeon staircase leads.
+// Also where the hero enters each town (Random Town Entrances).
 
 import * as D from './data.js';
 import { state, changed, setFlag, flagByName, stairShuffle, shortCharlock, stairAnalysis, princess as heldPrincess } from './model.js';
@@ -6,6 +7,7 @@ import { el, eq } from './util.js';
 import { randomButton } from './fields.js';
 import * as R from './random.js';
 import * as ST from './stairs.js';
+import * as TR from './treasure.js';
 
 const TILE = 16;
 let root;
@@ -164,6 +166,61 @@ function mapCard(mapKey, ctx) {
     canvas);
 }
 
+/* ---- town entrances ---- */
+
+const ENTRANCE_COLOR = '#1e8449';
+
+function entranceCard(town) {
+  const map = TR.loadMaps([town])[town];
+  const cur = state.plando.town_entrances[town];
+  const spots = D.TOWN_ENTRANCES[town];
+  const canvas = el('canvas', { class: 'stair-canvas', width: map.w * TILE, height: map.h * TILE });
+  const g = canvas.getContext('2d');
+  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) drawTile(g, map.town, map.tiles[y][x], x, y);
+  for (const s of spots) if (s.x !== cur.x || s.y !== cur.y) outline(g, s.x, s.y, ENTRANCE_COLOR, true);
+  badge(g, cur.x, cur.y, 'IN', ENTRANCE_COLOR, '#fff');
+  const spotAt = ev => {
+    const r = canvas.getBoundingClientRect();
+    const x = Math.floor((ev.clientX - r.left) / r.width * map.w), y = Math.floor((ev.clientY - r.top) / r.height * map.h);
+    return [x, y, spots.find(s => s.x === x && s.y === y)];
+  };
+  canvas.addEventListener('mousemove', ev => {
+    const [x, y, s] = spotAt(ev);
+    canvas.style.cursor = s ? 'pointer' : '';
+    canvas.title = `${D.MAP_LABELS[town]} (${x}, ${y})` + (s ? (s.x === cur.x && s.y === cur.y ? ': the entrance'
+      : ': Random Town Entrances can put the entrance here. Click to move it here.') : '');
+  });
+  canvas.addEventListener('click', ev => {
+    const [, , s] = spotAt(ev);
+    if (!s) return;
+    state.plando.town_entrances[town] = { x: s.x, y: s.y };
+    changed('town_entrances');
+    render(root);
+  });
+  const original = eq(cur, D.VANILLA_ENTRANCES[town]);
+  return el('div', { class: 'stair-map' + (original ? '' : ' modified') },
+    el('div', { class: 'stair-map-title' }, D.MAP_LABELS[town], original ? null : el('button', {
+      type: 'button', class: 'revert', text: '↺', title: 'The original entrance',
+      onclick: () => { state.plando.town_entrances[town] = { ...D.VANILLA_ENTRANCES[town] }; changed('town_entrances'); render(root); } })),
+    canvas);
+}
+
+function townEntrances() {
+  const towns = Object.keys(D.TOWN_ENTRANCES);
+  const isVanilla = towns.every(t => eq(state.plando.town_entrances[t], D.VANILLA_ENTRANCES[t]));
+  return el('section', { class: 'stair-group town-entrances' },
+    el('h3', { text: 'Town entrances' }),
+    el('p', { class: 'hint', text: 'Where the hero appears when walking into each town from the overworld (IN). The dashed squares are the other places '
+      + "the randomizer's Random Town Entrances can put it; click one to move the entrance there." }),
+    el('div', { class: 'buttons' },
+      el('button', { type: 'button', class: 'small', text: 'Original entrances', disabled: isVanilla,
+        onclick: () => { state.plando.town_entrances = JSON.parse(JSON.stringify(D.VANILLA_ENTRANCES)); changed('town_entrances'); render(root); } }),
+      randomButton('Random entrances', "A random entrance for each town, as the randomizer's Random Town Entrances flag picks them",
+        'Move every town entrance to a random place?',
+        () => { R.randomTownEntrances(state.plando); changed('town_entrances'); render(root); })),
+    el('div', { class: 'stair-maps' }, ...towns.map(entranceCard)));
+}
+
 function pairList(pm, short) {
   const vpm = ST.partners(ST.VANILLA_STAIRS);
   const rows = state.plando.stairs.map(([a, b], i) => {
@@ -198,7 +255,8 @@ export function render(container) {
     el('p', { class: 'hint', text: 'Choose where each staircase in Charlock, the Mountain Cave, Garin\'s Grave and Erdrick\'s Cave leads. '
       + 'Staircases are always connected in pairs, so the hero can go back the way they came. The stairs to and from the overworld don\'t change.' }));
   if (!stairShuffle()) {
-    container.replaceChildren(head, el('p', { text: 'Stair Shuffle is off, so the stairs are as in the original game. Turn it on to change them.' }));
+    container.replaceChildren(head, el('p', { text: 'Stair Shuffle is off, so the stairs are as in the original game. Turn it on to change them.' }),
+      townEntrances());
     return;
   }
 
@@ -264,5 +322,6 @@ export function render(container) {
     ...ST.GROUPS.map(([title, keys]) => el('section', { class: 'stair-group' },
       el('h3', { text: title }),
       el('div', { class: 'stair-maps' }, ...keys.map(k => mapCard(k, ctx))))),
-    el('details', { class: 'stair-list', open: listOpen, ontoggle: e => { listOpen = e.target.open; } }, el('summary', { text: 'All staircase pairs' }), pairList(pm, short)));
+    el('details', { class: 'stair-list', open: listOpen, ontoggle: e => { listOpen = e.target.open; } }, el('summary', { text: 'All staircase pairs' }), pairList(pm, short)),
+    townEntrances());
 }

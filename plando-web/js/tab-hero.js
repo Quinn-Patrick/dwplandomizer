@@ -123,7 +123,9 @@ export function render(container) {
           randomButton('Random growth', "Random stats at each level, as the randomizer's Randomize Growth flag makes them"
             + ' (with the No Builds option, strength is at least 6; once a spell is learned, MP is at least 6, or 8 with No Builds)',
             'Replace the starting stats and stat gains with random ones?',
-            () => redo(() => R.randomGrowth(state.plando, { noBuilds: noBuilds() })))),
+            () => redo(() => R.randomGrowth(state.plando, { noBuilds: noBuilds(), bigSwamp: R.mapOptions.madeWithBigSwamp }))),
+          el('label', { class: 'random-opt', title: "Big Swamp's extra early HP (+10 HP at level 1, a little less each level up to 9). It's ticked when the World Map tab's Random map last made a Big Swamp map." },
+            el('input', { type: 'checkbox', checked: R.mapOptions.madeWithBigSwamp, onchange: e => { R.mapOptions.madeWithBigSwamp = e.target.checked; } }), 'Big Swamp HP')),
         xpPresets(),
         table),
       el('div', {},

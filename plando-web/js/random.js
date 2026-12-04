@@ -104,6 +104,12 @@ function moveChests(chests) {
 }
 
 /**
+ * Options of the World Map tab's Random map button. The Hero tab's Random
+ * growth gives Big Swamp's early HP boost when the map was made with it.
+ */
+export const mapOptions = { size: 'normal', bigSwamp: false, madeWithBigSwamp: false };
+
+/**
  * Random treasure the way the randomizer does it, starting from the original
  * game's chests:
  *  - opts.locations: Random Chest Locations (move_chests())
@@ -111,7 +117,8 @@ function moveChests(chests) {
  * then check_quest_items() moves quest items out of Charlock. Guards and gold
  * amounts are removed. opts.flags: { necklace, noNumbers, cursedPrincess,
  * threesCompany }. opts.inCharlock(chests) says which of these chests are
- * reached from Charlock.
+ * reached from Charlock. opts.noArmorInCharlock: No Armor in Charlock (Erdrick's
+ * Armor counts as a quest item).
  */
 export function randomTreasure(p, vanillaChests, opts) {
   const chests = clone(vanillaChests).map(c => ({ map: c.map, x: c.x, y: c.y, item: c.item }));
@@ -150,10 +157,11 @@ export function randomTreasure(p, vanillaChests, opts) {
     t.search = clone(opts.vanillaSearch);
   }
   // check_quest_items(): no quest items in Charlock
+  const quest = opts.noArmorInCharlock ? [...QUEST, 'erdricks_armor'] : QUEST;
   const inCharlock = opts.inCharlock(chests);
   chests.forEach((c, i) => {
-    if (!inCharlock[i] || !QUEST.includes(c.item)) return;
-    const others = chests.map((o, j) => j).filter(j => !inCharlock[j] && !QUEST.includes(chests[j].item) && !isStaticChest(chests[j]));
+    if (!inCharlock[i] || !quest.includes(c.item)) return;
+    const others = chests.map((o, j) => j).filter(j => !inCharlock[j] && !quest.includes(chests[j].item) && !isStaticChest(chests[j]));
     if (!others.length) return;
     const j = others[randInt(0, others.length - 1)];
     [c.item, chests[j].item] = [chests[j].item, c.item];
@@ -246,10 +254,14 @@ function spellMp(player, noBuilds) {
 }
 
 /** randomize_growth() */
-export function randomGrowth(p, { noBuilds }) {
+export function randomGrowth(p, { noBuilds, bigSwamp }) {
   const cols = Object.fromEntries(STAT_KEYS.map(s => [s,
     [...Array(30)].map(() => polyfit(randDouble(1, 30), 'hero_' + s)).sort((a, b) => a - b)]));
   const stats = [...Array(30).keys()].map(i => Object.fromEntries(STAT_KEYS.map(s => [s, cols[s][i]])));
+  if (bigSwamp) {       // Big Swamp's early HP boost
+    stats[0].hp += 10;
+    for (let i = 1; i < 30; i++) stats[i].hp = Math.max(stats[i - 1].hp, stats[i].hp + (i < 10 ? 10 - i : 0));
+  }
   if (noBuilds) for (const s of stats) s.str = Math.max(s.str, 6);
   setLevelStats(p.player, stats);
   spellMp(p.player, noBuilds);
@@ -477,4 +489,43 @@ export function randomDragonlord(p, flags) {
   const pick = ok[randInt(0, ok.length - 1)];
   p.npcs.dragonlord = pick.key === NL.VANILLA_DRAGONLORD ? null : pick.key;
   return pick;
+}
+
+/* ---- inn & key prices, music, town entrances ---- */
+
+/**
+ * shuffle_inn_prices() / shuffle_key_prices(): 'shuffle' moves the original
+ * prices around, 'random' makes each 1 to 255.
+ */
+export function randomInnPrices(p, mode) {
+  const prices = shuffle(Object.values(D.VANILLA_INNS));
+  Object.keys(D.INNS).forEach((k, i) => { p.shops.inns[k] = mode === 'random' ? randInt(1, 255) : prices[i]; });
+}
+export function randomKeyPrices(p, mode) {
+  const prices = shuffle(Object.values(D.VANILLA_KEYS));
+  Object.keys(D.KEY_SHOPS).forEach((k, i) => { p.shops.keys[k] = mode === 'random' ? randInt(1, 255) : prices[i]; });
+}
+
+// randomize_music()'s choices: each kind of music equally likely (the dungeon
+// floors share one share)
+const TRACK_ORDER = Object.keys(D.TRACKS);
+const MUSIC_CHOICES = [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 15, 15, 15, 16, 16, 16, 14, 14, 14,
+  6, 7, 8, 9, 10, 11, 12, 13].map(t => TRACK_ORDER[t]);
+const randomTrack = () => MUSIC_CHOICES[randInt(0, MUSIC_CHOICES.length - 1)];
+
+/** randomize_music(): random music for every map, battles and the music after the jingles */
+export function randomMusic(p) {
+  for (const k of Object.keys(p.music.maps)) p.music.maps[k] = randomTrack();
+  for (const k of Object.keys(D.MUSIC_EVENTS)) p.music[k] = randomTrack();
+}
+
+/** randomize_flute_song() */
+export function randomFluteSong(p) {
+  const songs = Object.keys(D.FLUTE_SONGS);
+  p.music.flute = songs[randInt(0, songs.length - 1)];
+}
+
+/** random_town_entrances(): each town's entrance is one of its places, at random */
+export function randomTownEntrances(p) {
+  for (const [k, list] of Object.entries(D.TOWN_ENTRANCES)) p.town_entrances[k] = { ...list[randInt(0, list.length - 1)] };
 }

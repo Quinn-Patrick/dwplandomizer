@@ -72,18 +72,19 @@ def with_stats(base, flags=None, **stats):
     return p
 
 
-def run_6502(content, pc, stop, a=0, ram=None, limit=10000):
+def run_6502(content, pc, stop, a=0, ram=None, x=0, limit=10000):
     """
     A tiny 6502 interpreter with just the instructions the gold chest code
-    uses. Runs from pc until it reaches stop. Returns the zero page/RAM dict.
+    uses. Runs from pc until it reaches stop. Returns the zero page/RAM dict,
+    with the X register under the key 'x'.
     """
     ram = dict(ram or {})
     rd = lambda addr: ram.get(addr, 0) if addr < 0x8000 else content[addr]
-    x = 0
     c = 0
     stack = []
     for _ in range(limit):
         if pc == stop:
+            ram['x'] = x
             return ram
         op = content[pc]
         b1 = content[pc + 1]
@@ -94,6 +95,9 @@ def run_6502(content, pc, stop, a=0, ram=None, limit=10000):
         if op == 0x38: c = 1; pc += 1; continue                 # sec
         if op == 0x18: c = 0; pc += 1; continue                 # clc
         if op == 0xaa: x = a; pc += 1; continue                 # tax
+        if op == 0x8a: a = x; pc += 1; continue                 # txa
+        if op == 0x48: stack.append(a); pc += 1; continue       # pha
+        if op == 0x68: a = stack.pop(); pc += 1; continue       # pla
         if op == 0x0a: c = a >> 7; a = (a << 1) & 0xff; pc += 1; continue  # asl a
         if op == 0xe9:                                          # sbc #
             r = a - b1 - (1 - c); c = 1 if r >= 0 else 0; a = r & 0xff; pc += 2; continue
@@ -116,11 +120,18 @@ def run_6502(content, pc, stop, a=0, ram=None, limit=10000):
     raise ValueError("didn't reach %04x" % stop)
 
 
+GOLD_ITEM = 0x12
+
+
 def chest_gold(content, item, seeds=range(0, 65536, 97)):
     """The set of gold amounts the game can give for a chest item"""
     amounts = set()
     for s in seeds:
-        ram = run_6502(content, 0xe337, 0xe377, a=item, ram={0x94: s & 0xff, 0x95: s >> 8})
+        ram = run_6502(content, 0xe337, 0xe377, a=item, ram={0x94: s & 0xff, 0x95: s >> 8, 0xde: item}, x=0xff)
+        if ram['x'] != 0xff:
+            raise ValueError("the gold code changed the X register (the game needs it kept)")
+        if ram.get(0xde, GOLD_ITEM) != GOLD_ITEM:
+            raise ValueError("the gold code left $de at %02x (the game needs the GOLD item)" % ram[0xde])
         amounts.add(ram[0] | ram[1] << 8)
     return amounts
 
@@ -532,6 +543,70 @@ def main():
         for name, plando in bad_gold:
             code, out, crc, made = generate(binary, rom, plando, tmp)
             check(f"rejected: {name}", code != 0 and not made, out)
+
+        # inn and key prices, music, town entrances
+        def fixed(made, addr):
+            return made[16 + 0x1c000 + addr - 0xc000]
+        check("original inn and key prices",
+              list(full_rom[16 + 0x198c:16 + 0x1991]) == [20, 6, 25, 100, 55]
+              and list(full_rom[16 + 0x1989:16 + 0x198c]) == [98, 53, 85])
+        p = copy.deepcopy(base)
+        p["shops"]["inns"] = {"kol": 1, "brecconary": 2, "garinham": 3, "cantlin": 4, "rimuldar": 5}
+        p["shops"]["keys"] = {"cantlin": 7, "rimuldar": 8, "tantegel": 9}
+        p["music"] = {"maps": {"overworld": "battle", "charlock_cave_6": "silence"},
+                      "battle": "town", "dragonlord_battle": "title", "after_inn": "ending",
+                      "after_rescue": "dungeon_8", "after_return": "castle",
+                      "after_rainbow_bridge": "throne_room", "flute": "tetris"}
+        p["town_entrances"] = {"kol": {"x": 3, "y": 0}, "cantlin": {"x": 0, "y": 4}}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("inn & key prices, music and town entrances generate a ROM", code == 0 and made, out)
+        if made:
+            check("inn prices", list(made[16 + 0x198c:16 + 0x1991]) == [1, 2, 3, 4, 5])
+            check("key prices (the Magic Key sells for half of Rimuldar's)",
+                  list(made[16 + 0x1989:16 + 0x198c]) == [7, 8, 9] and made[16 + 0x196b] == 8)
+            check("map music", made[16 + 0x31af] == 14 and made[16 + 0x31af + 19] == 0
+                  and made[16 + 0x31af + 1:16 + 0x31af + 19] == full_rom[16 + 0x31af + 1:16 + 0x31af + 19])
+            check("event music", [fixed(made, a) for a in (0xe4ec, 0xe4e8, 0xd8f7, 0xd0a0, 0xd49d, 0xdf01)]
+                  == [4, 1, 16, 13, 3, 2])
+            flute = made[16 + 0x4c9a:16 + 0x4c9a + 71]
+            check("flute song", flute != full_rom[16 + 0x4c9a:16 + 0x4c9a + 71] and flute[:3] == b"\xf9\x0c\xff")
+            check("town entrances", made[16 + 0x1914 + 2] == 2 and fixed(made, 0xf461 + 7) == 3
+                  and fixed(made, 0xf461 + 8) == 0 and made[16 + 0x1914 + 11] == 1
+                  and fixed(made, 0xf461 + 34) == 0 and fixed(made, 0xf461 + 35) == 4)
+            check("other towns keep their entrances", made[16 + 0x1914] == full_rom[16 + 0x1914]
+                  and fixed(made, 0xf461 + 1) == fixed(full_rom, 0xf461 + 1))
+        bad = []
+        for name, key, value in [
+                ("an inn price of 0", "shops", {"inns": {"kol": 0}}),
+                ("an inn price over 255", "shops", {"inns": {"kol": 256}}),
+                ("an inn that doesn't exist", "shops", {"inns": {"tantegel": 5}}),
+                ("a key shop that doesn't exist", "shops", {"keys": {"kol": 5}}),
+                ("an unknown music track", "music", {"battle": "boss"}),
+                ("music for an unknown map", "music", {"maps": {"tantegel_courtyard": "town"}}),
+                ("an unknown flute song", "music", {"flute": "wonderwall"}),
+                ("a town entrance Random Town Entrances can't use", "town_entrances", {"kol": {"x": 5, "y": 5}}),
+                ("an entrance for Tantegel", "town_entrances", {"tantegel": {"x": 0, "y": 0}})]:
+            p = copy.deepcopy(base)
+            if key == "shops":
+                p["shops"].update(value)
+            else:
+                p[key] = value
+            bad.append((name, p))
+        for name, plando in bad:
+            code, out, crc, made = generate(binary, rom, plando, tmp)
+            check(f"rejected: {name}", code != 0 and not made, out)
+
+        # random map sizes
+        def random_map(*options):
+            path = os.path.join(tmp, "map.json")
+            subprocess.run([binary, "--random-map", "12345", path, *options],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            return json.load(open(path))["world"]["tiles"]
+        land = [sum(ch != "W" for r in random_map(*o) for ch in r) for o in ((), ("small",), ("very_small",))]
+        check("random maps: small and very small maps have less land", land[0] > land[1] > land[2] > 500, str(land))
+        normal = sum(r.count("S") for r in random_map())
+        swamp = sum(r.count("S") for r in random_map("big_swamp"))
+        check("Big Swamp makes more swamp", swamp > 2 * normal, f"{normal} vs {swamp}")
 
         good = [
             ("strength 202 with the Death Necklace", with_stats(base, str=202)),

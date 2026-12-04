@@ -85,6 +85,10 @@ export function init(vanillaPlando) {
   v.princess = princessPoint(TR.VANILLA_PRINCESS);
   v.treasures.search_guards = {};
   v.npcs = { vendors: {}, dragonlord: null, dialog: {} };
+  v.shops.inns = { ...D.VANILLA_INNS };
+  v.shops.keys = { ...D.VANILLA_KEYS };
+  v.music = D.vanillaMusic();
+  v.town_entrances = clone(D.VANILLA_ENTRANCES);
   state.vanilla = v;
   const d = clone(v);
   D.applyRandomizerDefaults(d);
@@ -163,7 +167,14 @@ export function complete(file) {
   if (file.shops) {
     if (file.shops.weapon_shops) Object.assign(p.shops.weapon_shops, clone(file.shops.weapon_shops));
     if (file.shops.prices) Object.assign(p.shops.prices, file.shops.prices);
+    if (file.shops.inns) Object.assign(p.shops.inns, file.shops.inns);
+    if (file.shops.keys) Object.assign(p.shops.keys, file.shops.keys);
   }
+  if (file.music) {
+    if (file.music.maps) Object.assign(p.music.maps, file.music.maps);
+    for (const k of [...Object.keys(D.MUSIC_EVENTS), 'flute']) if (file.music[k]) p.music[k] = file.music[k];
+  }
+  if (file.town_entrances) for (const [k, e] of Object.entries(file.town_entrances)) p.town_entrances[k] = { x: e.x, y: e.y };
   for (const [k, e] of Object.entries(file.enemies || {})) {
     if (!p.enemies[k]) continue;
     const t = p.enemies[k];
@@ -282,6 +293,30 @@ function checkShape(f) {
     for (const [k, list] of Object.entries(f.shops.weapon_shops))
       if (!D.SHOPS[k] || !Array.isArray(list) || !list.every(i => D.EQUIPMENT[i])) fail('the weapon shops are not valid.');
   }
+  for (const [what, names] of [['inns', D.INNS], ['keys', D.KEY_SHOPS]]) {
+    const v = f.shops && f.shops[what];
+    if (v === undefined) continue;
+    if (!v || typeof v !== 'object' || !Object.entries(v).every(([k, n]) => names[k] && isInt(n, 1, 255)))
+      fail(`the ${what === 'inns' ? 'inn' : 'key'} prices are not valid (each is 1 to 255).`);
+  }
+  if (f.music !== undefined) {
+    const m = f.music;
+    if (!m || typeof m !== 'object') fail('the music is not valid.');
+    if (m.maps !== undefined && !(m.maps && typeof m.maps === 'object'
+        && Object.entries(m.maps).every(([k, t]) => D.VANILLA_MAP_MUSIC[k] && D.TRACKS[t])))
+      fail('the music of the maps is not valid.');
+    for (const k of Object.keys(m)) {
+      if (k === 'maps') continue;
+      if (k === 'flute') { if (!D.FLUTE_SONGS[m.flute]) fail(`there is no flute song "${m.flute}".`); continue; }
+      if (!D.MUSIC_EVENTS[k] || !D.TRACKS[m[k]]) fail('the music is not valid.');
+    }
+  }
+  if (f.town_entrances !== undefined) {
+    const t = f.town_entrances;
+    if (!t || typeof t !== 'object') fail('the town entrances are not valid.');
+    for (const [k, e] of Object.entries(t))
+      if (!D.entranceAllowed(k, e)) fail(`the entrance of ${k} can't be at (${e && e.x}, ${e && e.y}): Random Town Entrances can't put it there.`);
+  }
 }
 
 /** Loads a plando file into the editor */
@@ -296,7 +331,7 @@ export function toFile() {
   const p = clone(state.plando);
   const out = { format: 'dwr-plando', version: 1, name: p.name, flags: p.flags };
   if (p.seed !== undefined && p.seed !== '') out.seed = p.seed;
-  for (const k of ['world', 'treasures', 'player', 'shops', 'enemies', 'fixed_encounters', 'encounters'])
+  for (const k of ['world', 'treasures', 'player', 'shops', 'enemies', 'fixed_encounters', 'encounters', 'music', 'town_entrances'])
     out[k] = p[k];
   if (!Object.keys(out.treasures.search_guards || {}).length) delete out.treasures.search_guards;
   if (stairShuffle()) out.stairs = ST.filePairs(p.stairs, shortCharlock());

@@ -58,7 +58,7 @@ const vanillaGold = (m, x, y) => {
   return v ? { min: v[0], max: v[1] } : null;
 };
 const sameGold = (a, b) => (!a && !b) || (a && b && a.min === b.min && a.max === b.max);
-const randomOpts = { contents: true, locations: false, guards: false, unguardedSearch: false, oneGold: true };
+const randomOpts = { contents: true, locations: false, noArmor: false, guards: false, unguardedSearch: false, oneGold: true };
 
 function setGold(c, g) {
   if (g) c.gold = { min: g.min, max: g.max };
@@ -396,6 +396,7 @@ function randomTreasure() {
   R.randomTreasure(state.plando, state.vanilla.treasures.chests, {
     contents: randomOpts.contents,
     locations: randomOpts.locations,
+    noArmorInCharlock: randomOpts.noArmor,
     vanillaSearch: state.vanilla.treasures.search,
     flags: { necklace: isOn('Enable Death Necklace'), noNumbers: isOn('No Numbers'),
       cursedPrincess: isOn('Cursed Princess'), threesCompany: isOn("Three's Company") },
@@ -483,6 +484,7 @@ export function render(container) {
           'Replace all chests, search spot items, guards and gold amounts with random ones?', () => randomTreasure()),
         randomOption(randomOpts, 'contents', 'shuffle items', 'Shuffle Chests & Search Items'),
         randomOption(randomOpts, 'locations', 'random chest locations', 'Random Chest Locations'),
+        randomOption(randomOpts, 'noArmor', 'no armor in Charlock', "No Armor in Charlock: Erdrick's Armor is kept out of Charlock like the quest items"),
         randomOption(randomOpts, 'guards', 'treasure guards', 'Treasure Guards (as with Random guards)'),
         randomButton('Random guards', "Guards for the chests and search spots that hold Erdrick's Sword, Erdrick's Armor, Erdrick's Token, "
           + "the Silver Harp or the Stones of Sunlight (up to 5, never in the throne room), as the randomizer's Treasure Guards flag picks them: "

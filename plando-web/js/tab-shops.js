@@ -52,5 +52,35 @@ export function render(container) {
       el('tr', {}, el('th', { text: 'Equipment' }), el('th', { text: 'Price (G)' })),
       ...Object.entries(D.EQUIPMENT).map(([k, label]) => el('tr', {},
         el('td', { text: label + (D.SELLABLE.includes(k) ? '' : ' (not sold in shops)') }),
-        el('td', {}, numField(['shops', 'prices', k], { max: 65535, width: '6em' }))))));
+        el('td', {}, numField(['shops', 'prices', k], { max: 65535, width: '6em' }))))),
+    innsAndKeys());
+}
+
+/** A Random button for the inn or key prices: shuffled, or each 1 to 255 */
+function priceButton(what, mode, run) {
+  const shuffled = mode === 'shuffle';
+  return randomButton(`${shuffled ? 'Shuffle' : 'Random'} ${what} prices`,
+    shuffled ? `Move the original game's ${what} prices around, as the randomizer's Shuffle ${what === 'inn' ? 'Inn' : 'Key'} Prices flag does`
+      : `Random ${what} prices from 1 to 255, as the randomizer's Shuffle ${what === 'inn' ? 'Inn' : 'Key'} Prices flag does with "Random"`,
+    `Replace the ${what} prices?`, () => { run(state.plando, mode); changed('shops'); render(root); });
+}
+
+function innsAndKeys() {
+  const table = (head, names, key) => el('table', { class: 'grid-table' },
+    el('tr', {}, el('th', { text: head }), el('th', { text: 'Price (G)' })),
+    ...Object.entries(names).map(([k, label]) => el('tr', {},
+      el('td', { text: label }), el('td', {}, numField(['shops', key, k], { min: 1, max: 255, width: '5em' })))));
+  return el('div', { class: 'inns-keys' },
+    el('div', {},
+      el('h3', { text: 'Inns' }),
+      el('p', { class: 'hint', text: 'The price of a night at each inn (1 to 255).' }),
+      el('div', { class: 'buttons' }, revertButton('Revert inn prices', [['shops', 'inns']], () => render(root)),
+        priceButton('inn', 'shuffle', R.randomInnPrices), priceButton('inn', 'random', R.randomInnPrices)),
+      table('Inn', D.INNS, 'inns')),
+    el('div', {},
+      el('h3', { text: 'Magic Keys' }),
+      el('p', { class: 'hint', text: "The price of a key at each key shop (1 to 255). It belongs to the shop, so with Shuffle Vendors it goes where the shop goes. Keys sell for half of Rimuldar's price." }),
+      el('div', { class: 'buttons' }, revertButton('Revert key prices', [['shops', 'keys']], () => render(root)),
+        priceButton('key', 'shuffle', R.randomKeyPrices), priceButton('key', 'random', R.randomKeyPrices)),
+      table('Key shop', D.KEY_SHOPS, 'keys')));
 }

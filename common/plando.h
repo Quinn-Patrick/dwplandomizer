@@ -128,6 +128,16 @@ typedef struct dw_plando {
     uint8_t shop_items[PLANDO_SHOP_COUNT][PLANDO_SHOP_MAX_ITEMS];
     size_t shop_len[PLANDO_SHOP_COUNT];
     int price[PLANDO_EQUIPMENT_COUNT];      /* PLANDO_UNSET = leave as is */
+    int inn_price[5];                       /* kol, brecconary, garinham, cantlin, rimuldar */
+    int key_price[3];                       /* cantlin, rimuldar, tantegel */
+
+    /* music (PLANDO_UNSET = leave as is) */
+    int map_music[29];                      /* maps 1-29 */
+    int event_music[6];                     /* see music_events in plando.c */
+    int flute_song;
+
+    /* town entrances: an index in town_entrances (dwr.c), or PLANDO_UNSET */
+    int town_entrance[6];
 
     /* encounters */
     BOOL has_zone[PLANDO_ZONE_COUNT];
@@ -184,7 +194,11 @@ void plando_apply_gold(dw_rom *rom);
 BOOL plando_apply_world(dw_rom *rom);
 void plando_apply_spikes(dw_rom *rom);
 BOOL plando_apply_guards(dw_rom *rom);
-const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi);
+/* plando_random_map() options */
+#define PLANDO_MAP_SMALL       0x01  /* the randomizer's Small Map */
+#define PLANDO_MAP_VERY_SMALL  0x02  /* Very Small Map */
+#define PLANDO_MAP_BIG_SWAMP   0x04  /* Big Swamp */
+const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi, int options);
 
 /**
  * Applies the plando's vendors and finds its Dragonlord. Called by
@@ -203,6 +217,8 @@ const char *plando_map_name(int map);
 BOOL plando_apply_dialog(dw_rom *rom);
 void plando_apply_encounters(dw_rom *rom);
 BOOL plando_apply_shops(dw_rom *rom);
+void plando_apply_music(dw_rom *rom);
+void plando_apply_town_entrances(dw_rom *rom);
 BOOL plando_apply_player(dw_rom *rom);
 
 /** The highest safe value of each stat (str, agi, hp, mp) for these flags */

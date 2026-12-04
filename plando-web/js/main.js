@@ -11,18 +11,20 @@ import * as heroTab from './tab-hero.js';
 import * as shopsTab from './tab-shops.js';
 import * as enemiesTab from './tab-enemies.js';
 import * as encountersTab from './tab-encounters.js';
+import * as musicTab from './tab-music.js';
 import * as settingsTab from './tab-settings.js';
 import * as generateTab from './tab-generate.js';
 
 const TABS = [
   ['map', 'World Map', mapTab, 'map'],
   ['treasure', 'Treasure', treasureTab, 'treasure'],
-  ['stairs', 'Stairs', stairsTab, 'stairs'],
+  ['stairs', 'Stairs & Entrances', stairsTab, 'stairs'],
   ['npcs', 'NPCs', npcsTab, 'npcs'],
   ['hero', 'Hero', heroTab, 'hero'],
   ['shops', 'Shops', shopsTab, 'shops'],
   ['enemies', 'Enemies', enemiesTab, 'enemies'],
   ['encounters', 'Encounters', encountersTab, null],
+  ['music', 'Music', musicTab, null],
   ['settings', 'Settings & Flags', settingsTab, null],
   ['generate', 'Generate ROM', generateTab, null],
 ];

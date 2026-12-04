@@ -65,13 +65,15 @@ export async function generate(romBytes, plandoText, sprite) {
 /**
  * A random world map from the randomizer's map generator, as the "world"
  * section of a plando file. Every call gives a new map.
+ * size: 'normal', 'small' or 'very_small'; bigSwamp: the Big Swamp option.
  */
-export async function randomMap() {
+export async function randomMap({ size = 'normal', bigSwamp = false } = {}) {
   const M = await load();
   const seed = new Uint32Array(2);
   crypto.getRandomValues(seed);
   out = []; err = [];
-  const json = M.ccall('plando_random_map', 'string', ['number', 'number'], [seed[0], seed[1]]);
+  const options = (size === 'small' ? 1 : size === 'very_small' ? 2 : 0) | (bigSwamp ? 4 : 0);
+  const json = M.ccall('plando_random_map', 'string', ['number', 'number', 'number'], [seed[0], seed[1], options]);
   if (!json) throw new Error('The map generator failed.');
   return JSON.parse(json);
 }

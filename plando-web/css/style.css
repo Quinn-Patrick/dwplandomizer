@@ -112,6 +112,10 @@ select.small { font-size: 12px; }
 
 /* shops */
 .shops { display: flex; flex-wrap: wrap; gap: 1em; }
+.inns-keys { display: flex; flex-wrap: wrap; gap: 0 3em; margin-top: 0.5em; }
+.inns-keys > div { max-width: 26em; }
+.music { display: flex; flex-wrap: wrap; gap: 0 3em; align-items: flex-start; }
+.music > div { max-width: 34em; }
 .shop { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 0.4em 0.8em 0.8em; width: 240px; }
 .shop.modified { border-color: #e0a800; }
 .shop ol { padding-left: 1.6em; margin: 0.3em 0; }

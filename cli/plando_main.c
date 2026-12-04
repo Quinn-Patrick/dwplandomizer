@@ -23,8 +23,9 @@ static void print_usage(const char *command)
             "are always off.\n");
     printf("  -s sprite  The player sprite to use (default: Loto, the normal hero)\n");
     printf("\n");
-    printf("%s --random-map <seed> <output_file>\n", command);
+    printf("%s --random-map <seed> <output_file> [small|very_small] [big_swamp]\n", command);
     printf("  Writes a plando file with a random world map (and nothing else).\n");
+    printf("  The options are the randomizer's map size and Big Swamp options.\n");
     printf("\n");
     printf("Sprite should be one of: ");
     for(i=0; i < sprite_count(); i++) {
@@ -79,10 +80,23 @@ int main(int argc, char **argv)
 
     printf("DWRandomizer (plando) version %s\n", VERSION);
 
-    if (argc == 4 && !strcmp(argv[1], "--random-map")) {
+    if (argc >= 4 && !strcmp(argv[1], "--random-map")) {
         unsigned long long seed = strtoull(argv[2], NULL, 0);
+        int options = 0;
+        for (i=4; i < argc; i++) {
+            if (!strcmp(argv[i], "small"))
+                options |= PLANDO_MAP_SMALL;
+            else if (!strcmp(argv[i], "very_small"))
+                options |= PLANDO_MAP_VERY_SMALL;
+            else if (!strcmp(argv[i], "big_swamp"))
+                options |= PLANDO_MAP_BIG_SWAMP;
+            else {
+                fprintf(stderr, "Unknown map option '%s'\n", argv[i]);
+                return 1;
+            }
+        }
         const char *world = plando_random_map((uint32_t)seed,
-                (uint32_t)(seed >> 32));
+                (uint32_t)(seed >> 32), options);
         FILE *f = fopen(argv[3], "w");
         if (!world || !f) {
             fprintf(stderr, "Unable to write '%s'\n", argv[3]);

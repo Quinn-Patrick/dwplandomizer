@@ -16,8 +16,9 @@ any value, downloads plando files, and generates ROMs in the browser. The ROM
 never leaves the player's computer.
 
 The World Map tab can make a random map with the randomizer's map generator
-(the "Random map" button). Every click gives a different map, and the maps
-don't match any randomizer seed's map. Its "Monster zones" tool paints the
+(the "Random map" button), at the randomizer's normal, small or very small
+size and optionally with Big Swamp. Every click gives a different map, and the
+maps don't match any randomizer seed's map. Its "Monster zones" tool paints the
 overworld's monster zones and edits the monsters in each zone.
 
 The Treasure tab shows every map with chest locations. Click a chest location
@@ -31,13 +32,20 @@ randomizer's own rules and numbers. Each click gives a different result, and
 like the random maps they don't match any randomizer seed:
 
 * Treasure: chest contents and search spots (Shuffle Chests & Search Items),
-  chest locations (Random Chest Locations), treasure guards, gold amounts and
-  the princess's location. Quest items are kept out of Charlock (with Stair
+  chest locations (Random Chest Locations), No Armor in Charlock, treasure
+  guards (optionally Unguarded Overworld Search Spot), gold amounts and the
+  princess's location. Quest items are kept out of Charlock (with Stair
   Shuffle, out of anything reached from Charlock's entrance).
-* Stairs: Stair Shuffle, retried until everything can be reached.
-* Hero: growth, spell levels (optionally Heal/Hurt before Healmore/Hurtmore),
-  spell MP costs, and XP requirements at the Normal, Fast or Very Fast speed.
-* Shops: weapon shop items and equipment prices.
+* Stairs & Entrances: Stair Shuffle, retried until everything can be reached,
+  and Random Town Entrances.
+* Hero: growth (with Big Swamp's extra early HP when the map was made with Big
+  Swamp), spell levels (with the randomizer's spell options: Heal/Hurt before
+  Healmore/Hurtmore, Level 1 Repel, Level 1 Radiant, No Hurtmore, Only
+  Healmore), spell MP costs, and XP requirements at the Normal, Fast or Very
+  Fast speed.
+* Shops: weapon shop items, equipment prices, and inn and key prices (Shuffle
+  Inn Prices / Shuffle Key Prices, shuffled or random).
+* Music: Randomize Music and Random Flute Song.
 * Enemies: stats (Random Enemy Stats, optionally Consistent Stats; like the
   randomizer, this also changes monster zones 0-2 and 16-18 and the fixed
   encounters), XP and gold (Random Enemy Drops) and spells (Randomize Attack
@@ -124,11 +132,13 @@ The output is `<output_dir>/DWPlando.<name>.<flags>.nes`. Errors in the plando
 file are all listed (with line numbers) and no ROM is written.
 
 ```
-dwplando --random-map <seed> <output_file>
+dwplando --random-map <seed> <output_file> [small|very_small] [big_swamp]
 ```
 
 writes a plando file with only a random `world`, made by the randomizer's map
-generator (the web app's "Random map" button).
+generator (the web app's "Random map" button). `small` and `very_small` are
+the randomizer's Small Map and Very Small Map (less land, more water) and
+`big_swamp` its Big Swamp.
 
 The plando code is part of the normal build; `cmake` builds both
 `dwrandomizer` and `dwplando`. In WebAssembly builds the function
@@ -170,7 +180,9 @@ format changes the game, and that invalid files are rejected.
   "encounters": { ... },
   "stairs": [ ... ],
   "npcs": { ... },
-  "princess": { ... }
+  "princess": { ... },
+  "music": { ... },
+  "town_entrances": { ... }
 }
 ```
 
@@ -426,7 +438,9 @@ hold for every name.
     "brecconary": [...], "garinham": [...], "cantlin_1": [...],
     "cantlin_2": [...], "cantlin_3": [...], "rimuldar": [...]
   },
-  "prices": {"bamboo_pole": 10, "club": 60, ...}
+  "prices": {"bamboo_pole": 10, "club": 60, ...},
+  "inns": {"kol": 20, "brecconary": 6, "garinham": 25, "cantlin": 100, "rimuldar": 55},
+  "keys": {"cantlin": 98, "rimuldar": 53, "tantegel": 85}
 }
 ```
 
@@ -441,6 +455,11 @@ Equipment: `bamboo_pole`, `club`, `copper_sword`, `hand_axe`, `broad_sword`,
 * Prices are 0-65535. Selling gives back half.
 * Cantlin has three weapon shops; they're named in the order the game stores
   them.
+* `inns` and `keys` are the price of a night at each inn and of a Magic Key at
+  each key shop, 1-255 (the values above are the original game's). A key
+  shop's price belongs to the shop, so with Shuffle Vendors it moves with
+  the shop. Keys sell for half of Rimuldar's price, as with the randomizer's
+  Shuffle Key Prices.
 
 ### `enemies`
 
@@ -657,6 +676,82 @@ All of the text has to fit in the 15455 bytes the game has for it (each entry
 also takes one byte for its end). The plando's text is written last, so it
 replaces text that flags change (such as the disguised Dragonlord's hint).
 
+### `music`
+
+```json
+"music": {
+  "maps": {"overworld": "overworld", "tantegel": "castle", "kol": "town", ...},
+  "battle": "battle",
+  "dragonlord_battle": "dragonlord_battle",
+  "after_inn": "town",
+  "after_rescue": "dungeon_1",
+  "after_return": "throne_room",
+  "after_rainbow_bridge": "overworld",
+  "flute": "original"
+}
+```
+
+* `maps` sets the music of any of the maps (the map names used for chests,
+  plus `overworld`).
+* `battle` is the music of every battle except the Dragonlord's 2nd form
+  (`dragonlord_battle`).
+* After some jingles the game starts music of its own choosing, wherever the
+  hero is: `after_inn` (after a night at an inn), `after_rescue` (after the
+  princess is rescued; in the original game that's in the Swamp Cave),
+  `after_return` (after she's brought to the King) and `after_rainbow_bridge`.
+* Tracks: `silence`, `title`, `throne_room`, `castle`, `town`, `overworld`,
+  `dungeon_1` to `dungeon_8` (the dungeon music, from the highest floor to the
+  lowest), `battle`, `dragonlord_battle`, `ending`. The values above are the
+  original game's.
+* `flute` is the Fairy Flute's song, one of the randomizer's flute songs:
+`original`, `megalovania_v2`, `imperial_march_v2`, `song_of_storms_v2`,
+`flight_of_the_bumblebee`, `au_clair_de_la_lune`, `fur_elise`,
+`sweet_child_o_mine`, `tetris`, `brahms_lullaby`, `flute_of_echoing`,
+`gens_du_pays`, `histoire_sans_paroles`, `i_was_made_for_loving_you`,
+`my_heart_will_go_on`, `still_alive_v2`, `final_fantasy_prelude`,
+`final_fantasy_prelude_long_version`, `inspector_gadget`, `morning_mood`,
+`call_to_the_cows`, `o_canada`, `star_spangled_banner`,
+`a_nightmare_on_elm_street_intro`, `final_fantasy_fanfare`,
+`mega_man_2_wily_map_v2`, `protomans_whistle`, `monopoly_intro`,
+`zelda_2_flute`, `rygar`, `ace_attorney`, `cave_story`,
+`cave_story_long_version`, `chrono_trigger`, `frere_jacques`, `indiana_jones`,
+`la_ptite_vie`, `sea_of_stars_mountain_trail`, `shadows_theme`,
+`to_be_with_you`, `twinkle_twinkle_little_star`, `waverace_64`,
+`we_will_rock_you`, `zelda_1_flute`, `barbie_girl`, `blue_danube`,
+`careless_whisper`, `chip_n_dale`, `duck_tales_intro`,
+`duck_tales_moon_level`, `el_bimbo`, `super_mario_rpg_forest_maze`,
+`frosty_the_snowman`, `happy_birthday_short_version`, `happy_birthday`,
+`journey_to_silius_intro`, `la_marseillaise`, `marche_funebre`,
+`pachelbels_canon`, `rudolph_the_red_nosed_reindeer`,
+`ff6_searching_for_friends`, `when_the_saints_come_marching_in`,
+`yankee_doodle`, `life_force`, `never_gonna_give_you_up`, `fort_boyard`,
+`smurfs`, `smb1_fanfare`, `jurassic_park`.
+
+The web app's Music tab makes random music the way the randomizer's Randomize
+Music and Random Flute Song do.
+
+### `town_entrances`
+
+```json
+"town_entrances": {"kol": {"x": 3, "y": 0}, "cantlin": {"x": 29, "y": 15}}
+```
+
+Where the hero appears when walking into a town from the overworld: `garinham`,
+`kol`, `brecconary`, `rimuldar`, `hauksness` or `cantlin`. Each must be one of
+the places the randomizer's Random Town Entrances can choose (the first is the
+original game's):
+
+| Town | Places |
+|------|--------|
+| `garinham` | (0, 14), (13, 19), (19, 12) |
+| `kol` | (19, 23), (3, 0), (13, 0), (23, 8), (23, 16), (2, 23), (0, 9) |
+| `brecconary` | (0, 15), (14, 0), (29, 14) |
+| `rimuldar` | (29, 14), (0, 3), (29, 0), (29, 29), (0, 29) |
+| `hauksness` | (0, 10), (0, 7), (0, 3), (3, 0), (7, 0), (15, 0), (18, 0), (19, 3), (19, 6), (19, 9), (19, 11), (19, 16), (19, 18), (16, 19), (12, 19), (9, 19), (7, 19), (2, 19), (1, 19), (0, 19), (0, 17) |
+| `cantlin` | (15, 0), (25, 0), (29, 4), (29, 15), (29, 21), (20, 29), (9, 29), (0, 19), (0, 9), (0, 4) |
+
+The web app shows them on the Stairs & Entrances tab.
+
 ## Flags
 
 Flags use the randomizer's format and flag string. In a plando:
@@ -667,11 +762,16 @@ Random Spells, Random Weapon Shops, Random Prices, Random XP Requirements, Heal/
 Hurt Before More, Random Attack Patterns, Random Zones, Random
 Enemy Stats, Random Enemy Drops, Consistent Stats, No Hurtmore, Big Swamp,
 Rotate Dungeons, No Armor in Charlock, map size, Fast XP, Very Fast XP, Summer
-Sale, Treasure Guards (choose them in `treasures` instead), Random Music, Only Healmore, Shuffle Inn Prices, Shuffle
-Key Prices, Shuffle Vendors and Disguised Dragonlord (choose them in
-[`npcs`](#npcs) instead), Random Flute Music, Level 1
-Radiant, Max Keys, Level 1 Repel, Normalized XP/Gold,
-Max Herbs, Random Spell Costs, Random Town Entrances.
+Sale, Treasure Guards (choose them in `treasures` instead), Random Music and
+Random Flute Music (choose them in [`music`](#music)), Only Healmore, Shuffle
+Inn Prices and Shuffle Key Prices (choose them in [`shops`](#shops)), Shuffle
+Vendors and Disguised Dragonlord (choose them in [`npcs`](#npcs) instead),
+Level 1 Radiant, Max Keys, Level 1 Repel, Normalized XP/Gold, Max Herbs, Random
+Spell Costs, Random Town Entrances (choose them in
+[`town_entrances`](#town_entrances)).
+
+The web app's random buttons make what most of these flags would make (see
+[The web app](#the-web-app)), and put it in the file.
 
 **Dragonlord Can't Run** (byte 12, `0x01`; plando only, on by default): neither
 of the Dragonlord's forms can run away from battle. His 2nd form running away

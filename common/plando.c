@@ -20,6 +20,7 @@
 #include "json.h"
 #include "plando.h"
 #include "mt64.h"
+#include "flute_music.h"
 
 /* Address of the hard-coded zone numbers for maps that aren't in the dungeon
  * zone table, and of the dungeon zone table itself. */
@@ -75,6 +76,40 @@ static const char *const map_names[] = {
     "garins_grave_3", "garins_grave_4", "erdricks_cave_1", "erdricks_cave_2"
 };
 #define MAP_NAME_COUNT (sizeof(map_names) / sizeof(char*))
+
+/* Inns and key shops, in the order of the game's price tables */
+static const char *const inn_names[] = {
+    "kol", "brecconary", "garinham", "cantlin", "rimuldar"
+};
+static const char *const key_shop_names[] = { "cantlin", "rimuldar", "tantegel" };
+#define INN_PRICES  0x198c
+#define KEY_PRICES  0x1989
+#define KEY_RESALE  0x196b  /* the Magic Key's price in the item price table */
+
+/* Music tracks, by number */
+static const char *const track_names[] = {
+    "silence", "title", "throne_room", "castle", "town", "overworld",
+    "dungeon_1", "dungeon_2", "dungeon_3", "dungeon_4", "dungeon_5",
+    "dungeon_6", "dungeon_7", "dungeon_8", "battle", "dragonlord_battle",
+    "ending"
+};
+#define TRACK_COUNT (sizeof(track_names) / sizeof(char*))
+#define MAP_MUSIC 0x31af  /* the music of maps 1-29 */
+/* Music set by the game's code, and where its track number is */
+static const struct {
+    const char *name;
+    uint16_t address;
+} music_events[6] = {
+    { "battle", 0xe4ec }, { "dragonlord_battle", 0xe4e8 },
+    { "after_inn", 0xd8f7 }, { "after_rescue", 0xd0a0 },
+    { "after_return", 0xd49d }, { "after_rainbow_bridge", 0xdf01 }
+};
+
+/* Towns with Random Town Entrances, and their index in town_entrances */
+static const char *const entrance_town_names[] = {
+    "garinham", "kol", "brecconary", "rimuldar", "hauksness", "cantlin"
+};
+static const uint8_t entrance_town_index[] = { 0, 2, 3, 9, 10, 11 };
 
 /* indexed by dw_chest_content */
 static const char *const item_names[] = {
@@ -845,7 +880,7 @@ static BOOL is_sellable(int item)
 
 static void parse_shops(pctx *c, const json_value *shops)
 {
-    static const char *const keys[] = { "weapon_shops", "prices" };
+    static const char *const keys[] = { "weapon_shops", "prices", "inns", "keys" };
     dw_plando *p = c->p;
     const json_value *v, *shop;
     size_t i, j, k;
@@ -854,7 +889,26 @@ static void parse_shops(pctx *c, const json_value *shops)
 
     if (!expect_type(c, shops, JSON_OBJECT, "\"shops\""))
         return;
-    check_keys(c, shops, "\"shops\"", keys, 2);
+    check_keys(c, shops, "\"shops\"", keys, 4);
+
+    if ((v = json_get(shops, "inns"))
+            && expect_type(c, v, JSON_OBJECT, "\"inns\"")) {
+        check_keys(c, v, "\"inns\"", inn_names, 5);
+        for (i=0; i < 5; i++) {
+            snprintf(what, sizeof(what), "price of the inn in %s", inn_names[i]);
+            if (json_get(v, inn_names[i]))
+                get_int(c, json_get(v, inn_names[i]), what, 1, 255, &p->inn_price[i]);
+        }
+    }
+    if ((v = json_get(shops, "keys"))
+            && expect_type(c, v, JSON_OBJECT, "\"keys\"")) {
+        check_keys(c, v, "\"keys\"", key_shop_names, 3);
+        for (i=0; i < 3; i++) {
+            snprintf(what, sizeof(what), "price of keys in %s", key_shop_names[i]);
+            if (json_get(v, key_shop_names[i]))
+                get_int(c, json_get(v, key_shop_names[i]), what, 1, 255, &p->key_price[i]);
+        }
+    }
 
     if ((v = json_get(shops, "weapon_shops"))
             && expect_type(c, v, JSON_OBJECT, "\"weapon_shops\"")) {
@@ -1063,6 +1117,92 @@ static void parse_stairs(pctx *c, const json_value *stairs)
         ok = parse_staircase(c, pair->items[1], what, &p->stairs[i][1]) && ok;
     }
     p->stair_count = stairs->count;
+}
+
+/**
+ * "music": { "maps": { map: track, ... }, "battle": track, ...,
+ *            "flute": song }
+ */
+static void parse_music(pctx *c, const json_value *v)
+{
+    static const char *const keys[] = {
+        "maps", "battle", "dragonlord_battle", "after_inn", "after_rescue",
+        "after_return", "after_rainbow_bridge", "flute"
+    };
+    dw_plando *p = c->p;
+    const json_value *maps;
+    char what[64];
+    size_t i;
+    int map;
+
+    if (!expect_type(c, v, JSON_OBJECT, "\"music\""))
+        return;
+    check_keys(c, v, "\"music\"", keys, sizeof(keys) / sizeof(char*));
+    if ((maps = json_get(v, "maps"))
+            && expect_type(c, maps, JSON_OBJECT, "music \"maps\"")) {
+        for (i=0; i < maps->count; i++) {
+            if (is_comment_key(maps->keys[i]))
+                continue;
+            map = find_name(map_names, MAP_NAME_COUNT, maps->keys[i]);
+            if (map <= 0) {
+                perr(c, maps->items[i], "unknown map \"%s\" in music \"maps\"",
+                        maps->keys[i]);
+                continue;
+            }
+            snprintf(what, sizeof(what), "music track for %s", maps->keys[i]);
+            get_name(c, maps->items[i], what, track_names, TRACK_COUNT,
+                    &p->map_music[map - 1]);
+        }
+    }
+    for (i=0; i < 6; i++) {
+        snprintf(what, sizeof(what), "music track for \"%s\"", music_events[i].name);
+        if (json_get(v, music_events[i].name))
+            get_name(c, json_get(v, music_events[i].name), what, track_names,
+                    TRACK_COUNT, &p->event_music[i]);
+    }
+    if (json_get(v, "flute"))
+        get_name(c, json_get(v, "flute"), "flute song", flute_song_names,
+                flute_song_count, &p->flute_song);
+}
+
+/**
+ * "town_entrances": { town: { "x": ..., "y": ... }, ... }: where the hero
+ * enters each town, one of the places Random Town Entrances can put it.
+ */
+static void parse_town_entrances(pctx *c, const json_value *v)
+{
+    static const char *const keys[] = { "x", "y" };
+    const json_value *e;
+    char what[64];
+    size_t t, i;
+    int x, y;
+    BOOL ok;
+
+    if (!expect_type(c, v, JSON_OBJECT, "\"town_entrances\""))
+        return;
+    check_keys(c, v, "\"town_entrances\"", entrance_town_names, 6);
+    for (t=0; t < 6; t++) {
+        if (!(e = json_get(v, entrance_town_names[t])))
+            continue;
+        snprintf(what, sizeof(what), "the entrance of %s", entrance_town_names[t]);
+        if (!expect_type(c, e, JSON_OBJECT, what))
+            continue;
+        check_keys(c, e, what, keys, 2);
+        ok = get_int(c, json_get(e, "x"), "town entrance x", 0, 31, &x);
+        ok = get_int(c, json_get(e, "y"), "town entrance y", 0, 31, &y) && ok;
+        if (!ok)
+            continue;
+        for (i=0; i < town_entrance_count; i++) {
+            if (town_entrances[i][0] == entrance_town_index[t]
+                    && town_entrances[i][2] == x && town_entrances[i][3] == y)
+                break;
+        }
+        if (i == town_entrance_count)
+            perr(c, e, "%s can't be at (%d, %d): Random Town Entrances can't "
+                    "put it there. See PLANDO.md for the places.", what, x, y);
+        else
+            c->p->town_entrance[t] = (int)i;
+    }
 }
 
 /**
@@ -1400,7 +1540,7 @@ dw_plando *plando_parse(const char *text)
     static const char *const keys[] = {
         "format", "version", "name", "flags", "seed", "world", "treasures",
         "enemies", "fixed_encounters", "player", "shops", "encounters",
-        "stairs", "npcs", "princess"
+        "stairs", "npcs", "princess", "music", "town_entrances"
     };
     char err[256];
     json_value *root, *v;
@@ -1434,6 +1574,17 @@ dw_plando *plando_parse(const char *text)
         p->price[i] = PLANDO_UNSET;
     for (i=0; i < PLANDO_DUNGEON_ZONES; i++)
         p->dungeon_zone[i] = PLANDO_UNSET;
+    for (i=0; i < 5; i++)
+        p->inn_price[i] = PLANDO_UNSET;
+    for (i=0; i < 3; i++)
+        p->key_price[i] = PLANDO_UNSET;
+    for (i=0; i < 29; i++)
+        p->map_music[i] = PLANDO_UNSET;
+    for (i=0; i < 6; i++)
+        p->event_music[i] = PLANDO_UNSET;
+    p->flute_song = PLANDO_UNSET;
+    for (i=0; i < 6; i++)
+        p->town_entrance[i] = PLANDO_UNSET;
     strcpy(p->name, "Plando");
 
     if (!expect_type(&c, root, JSON_OBJECT, "The plando file")) {
@@ -1488,6 +1639,10 @@ dw_plando *plando_parse(const char *text)
         parse_npcs(&c, v);
     if ((v = json_get(root, "princess")))
         parse_princess(&c, v);
+    if ((v = json_get(root, "music")))
+        parse_music(&c, v);
+    if ((v = json_get(root, "town_entrances")))
+        parse_town_entrances(&c, v);
 
     json_free(root);
     if (c.errors) {
@@ -1682,7 +1837,7 @@ void plando_apply_gold(dw_rom *rom)
      * block has to end with code (not a table byte that may be 0xff), and
      * interleaving keeps runs of 0xff in the table short. */
     printf("Setting gold chest amounts...\n");
-    size = 3 * n + 27;
+    size = 3 * n + 37;
     table = find_free_space(rom->content, 0xc422, size);
     code = table + 3 * n;
     for (i=0; i < n; i++) {
@@ -1691,10 +1846,16 @@ void plando_apply_gold(dw_rom *rom)
         rom->content[table + 3*i + 2] = base[i] >> 8;
     }
     vpatch(rom, GOLD_CODE, 3, 0x4c, code & 0xff, code >> 8); /* jmp code */
-    vpatch(rom, code, 27,
+    /* The code after $e365 must see what a normal gold chest leaves: X as it
+     * was (kept on the stack) and the chest item in $de as GOLD (the dialog
+     * code reads it, and other values overflow the hero's gold and XP). */
+    vpatch(rom, code, 37,
         0x38,                                   /* sec                      */
         0xe9, GOLD,                             /* sbc #GOLD  ; the tier    */
         0x85, 0x3e,                             /* sta $3e                  */
+        0x8a,                                   /* txa                      */
+        0x48,                                   /* pha                      */
+        0xa5, 0x3e,                             /* lda $3e                  */
         0x0a,                                   /* asl a                    */
         0x65, 0x3e,                             /* adc $3e    ; tier * 3    */
         0xaa,                                   /* tax                      */
@@ -1704,6 +1865,10 @@ void plando_apply_gold(dw_rom *rom)
         0x85, 0x00,                             /* sta $00                  */
         0xbd, (table + 2) & 0xff, (table + 2) >> 8,     /* lda base_hi,x    */
         0x85, 0x01,                             /* sta $01                  */
+        0x68,                                   /* pla                      */
+        0xaa,                                   /* tax                      */
+        0xa9, GOLD,                             /* lda #GOLD                */
+        0x85, 0xde,                             /* sta $de    ; chest item  */
         0x4c, GOLD_ADD & 0xff, GOLD_ADD >> 8);  /* jmp $e365                */
 }
 
@@ -1981,6 +2146,16 @@ BOOL plando_apply_shops(dw_rom *rom)
             rom->weapon_price_display[i] = p->price[i];
         }
     }
+    for (i=0; i < 5; i++)
+        if (p->inn_price[i] != PLANDO_UNSET)
+            rom->content[INN_PRICES + i] = p->inn_price[i];
+    for (i=0; i < 3; i++)
+        if (p->key_price[i] != PLANDO_UNSET)
+            rom->content[KEY_PRICES + i] = p->key_price[i];
+    /* the Magic Key sells for half of Rimuldar's price, as with Shuffle Key
+     * Prices */
+    if (p->key_price[1] != PLANDO_UNSET)
+        rom->content[KEY_RESALE] = p->key_price[1];
 
     src = rom->weapon_shops;
     end = rom->weapon_shops + SHOP_REGION_SIZE;
@@ -2015,6 +2190,38 @@ too_big:
             "total. The game has room for %d items across all 7 shops.\n",
             SHOP_REGION_SIZE - 19 - 7);
     return FALSE;
+}
+
+void plando_apply_music(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+    size_t i;
+
+    for (i=0; i < 29; i++)
+        if (p->map_music[i] != PLANDO_UNSET)
+            rom->music[i] = p->map_music[i];
+    for (i=0; i < 6; i++)
+        if (p->event_music[i] != PLANDO_UNSET)
+            rom->content[music_events[i].address] = p->event_music[i];
+    if (p->flute_song != PLANDO_UNSET)
+        set_flute_song(rom, p->flute_song);
+}
+
+void plando_apply_town_entrances(dw_rom *rom)
+{
+    const uint16_t direction = 0x9914 - 0x8000;  /* bank 0 */
+    const uint16_t position = 0xf461;           /* the warp table */
+    const uint8_t *e;
+    size_t t;
+
+    for (t=0; t < 6; t++) {
+        if (rom->plando->town_entrance[t] == PLANDO_UNSET)
+            continue;
+        e = town_entrances[rom->plando->town_entrance[t]];
+        rom->content[direction + e[0]] = e[1];
+        rom->content[position + 3 * e[0] + 1] = e[2];
+        rom->content[position + 3 * e[0] + 2] = e[3];
+    }
 }
 
 /*
@@ -2283,10 +2490,11 @@ BOOL plando_apply_stairs(dw_rom *rom, dw_warp *from, dw_warp *to,
  * blank one.
  *
  * @param seed_lo, seed_hi The seed (from the web page's random numbers)
+ * @param options PLANDO_MAP_SMALL, PLANDO_MAP_VERY_SMALL, PLANDO_MAP_BIG_SWAMP
  * @return The "world" section of a plando file as JSON, or NULL on failure.
  *      Valid until the next call.
  */
-const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi)
+const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi, int options)
 {
     static char *json = NULL;
     dw_rom *rom;
@@ -2306,6 +2514,12 @@ const char *plando_random_map(uint32_t seed_lo, uint32_t seed_hi)
     map = &rom->map;
     map->flags = rom->flags;
     rom->flags[0] = 0x01;   /* Random Map */
+    if (options & PLANDO_MAP_SMALL)
+        rom->flags[13] |= 0x40;
+    else if (options & PLANDO_MAP_VERY_SMALL)
+        rom->flags[13] |= 0x80;
+    if (options & PLANDO_MAP_BIG_SWAMP)
+        rom->flags[10] |= 0x01;
     map->chest_access = rom->chest_access;
     map->pointers = (uint16_t*)&rom->content[0x2653];
     map->encoded = &rom->content[0x1d5d];

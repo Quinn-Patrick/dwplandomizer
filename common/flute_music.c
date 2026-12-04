@@ -5,27 +5,8 @@
 #include "dwr.h"
 #include "flute_music.h"
 
-/**
- * Randomizes the Fairy Flute's music
- *
- * @param rom The rom struct
- */
-void randomize_flute_song(dw_rom *rom)
-{
-    uint32_t i;
-    uint64_t choice;
-
-    if (!RANDOMIZE_FLUTE_MUSIC(rom))
-        return;
-
-    printf("Randomizing flute music...\n");
-
-	// The original flute song is 71 bytes (FLUTE_SONG_SIZE), of which the first 3 are unlikely to be changed.
-	// Every song below still includes those in case a future change requires them.
-    // Since there is some sort of termination byte, some songs are initialized with fewer than FLUTE_SONG_SIZE bytes with no effect.
-
-	// [Number of tracks][Bytes for the music]
-    uint8_t songs[][FLUTE_SONG_SIZE] = {
+/* The songs, and their names in plando files (in the same order) */
+static const uint8_t flute_songs[][FLUTE_SONG_SIZE] = {
         // 0: Original
         {0xf9, 0x0c, 0xff, 0x78, 0xfb, 0xff, 0x9f, 0x18, 0xf7, 0x03, 0xa1, 0xa3, 0xa4, 0xa6, 0xa8, 0xa9, 0xab, 0xad, 0xaf, 0xb0, 0xb2, 0xb4, 0xb5, 0xf6, 0xfb, 0x20, 0xb7, 0x11, 0xb7, 0x10, 0xb7, 0x10, 0xfb, 0xff, 0xf7, 0x02, 0xb7, 0xb9, 0xb7, 0xb9, 0xb7, 0xb9, 0xb7, 0xb9, 0xb7, 0xb9, 0xb7, 0xb9, 0xb7, 0xb9, 0xb7, 0xb9, 0xb7, 0xb9, 0xf6, 0xb7, 0x0d, 0xb5, 0x0d, 0xb2, 0x08, 0xaf, 0x08, 0xad, 0x08, 0xab, 0x30, 0xfb, 0x00, 0x00, 0xfc},
 
@@ -233,12 +214,115 @@ void randomize_flute_song(dw_rom *rom)
         // Jurassic Park
         {0xf9, 0x0c, 0xff, 0x58, 0xfb, 0xff, 0xf7, 0x01, 0xab, 0xad, 0xaf, 0xb1, 0xf7, 0x08, 0xb2, 0xb1, 0xb2, 0xb2, 0xad, 0xad, 0xab, 0xab, 0xb2, 0xb1, 0xb2, 0xb2, 0xad, 0xad, 0xab, 0xab, 0xb2, 0xb1, 0xf6, 0xfb, 0x00, 0x01, 0xfb, 0xff, 0xb1, 0x6, 0xb2, 0x18, 0xad, 0x10, 0xa6, 0x10, 0xb0, 0x20, 0xf7, 0x02, 0xaf, 0xb0, 0xaf, 0xb0, 0xaf, 0xb0, 0xaf, 0xb0, 0xaf, 0xb0, 0xaf, 0xfb, 0x00, 0x00, 0xfc}
 
-    };
+};
 
-    choice = mt_rand(0, sizeof(songs)/FLUTE_SONG_SIZE - 1);
-    for(i = 0; i<sizeof(songs[choice]); i++) {
-        vpatch(rom, FLUTE_MUSIC_ADDRESS + i, 1, songs[choice][i]);
+const char *const flute_song_names[] = {
+    "original",
+    "megalovania_v2",
+    "imperial_march_v2",
+    "song_of_storms_v2",
+    "flight_of_the_bumblebee",
+    "au_clair_de_la_lune",
+    "fur_elise",
+    "sweet_child_o_mine",
+    "tetris",
+    "brahms_lullaby",
+    "flute_of_echoing",
+    "gens_du_pays",
+    "histoire_sans_paroles",
+    "i_was_made_for_loving_you",
+    "my_heart_will_go_on",
+    "still_alive_v2",
+    "final_fantasy_prelude",
+    "final_fantasy_prelude_long_version",
+    "inspector_gadget",
+    "morning_mood",
+    "call_to_the_cows",
+    "o_canada",
+    "star_spangled_banner",
+    "a_nightmare_on_elm_street_intro",
+    "final_fantasy_fanfare",
+    "mega_man_2_wily_map_v2",
+    "protomans_whistle",
+    "monopoly_intro",
+    "zelda_2_flute",
+    "rygar",
+    "ace_attorney",
+    "cave_story",
+    "cave_story_long_version",
+    "chrono_trigger",
+    "frere_jacques",
+    "indiana_jones",
+    "la_ptite_vie",
+    "sea_of_stars_mountain_trail",
+    "shadows_theme",
+    "to_be_with_you",
+    "twinkle_twinkle_little_star",
+    "waverace_64",
+    "we_will_rock_you",
+    "zelda_1_flute",
+    "barbie_girl",
+    "blue_danube",
+    "careless_whisper",
+    "chip_n_dale",
+    "duck_tales_intro",
+    "duck_tales_moon_level",
+    "el_bimbo",
+    "super_mario_rpg_forest_maze",
+    "frosty_the_snowman",
+    "happy_birthday_short_version",
+    "happy_birthday",
+    "journey_to_silius_intro",
+    "la_marseillaise",
+    "marche_funebre",
+    "pachelbels_canon",
+    "rudolph_the_red_nosed_reindeer",
+    "ff6_searching_for_friends",
+    "when_the_saints_come_marching_in",
+    "yankee_doodle",
+    "life_force",
+    "never_gonna_give_you_up",
+    "fort_boyard",
+    "smurfs",
+    "smb1_fanfare",
+    "jurassic_park",
+};
+
+const size_t flute_song_count = sizeof(flute_songs) / FLUTE_SONG_SIZE;
+
+/**
+ * Sets the Fairy Flute's music to one of the songs above
+ *
+ * @param rom The rom struct
+ * @param song The song's index
+ */
+void set_flute_song(dw_rom *rom, size_t song)
+{
+    uint32_t i;
+
+    if (song >= flute_song_count)
+        return;
+    for(i = 0; i < FLUTE_SONG_SIZE; i++) {
+        vpatch(rom, FLUTE_MUSIC_ADDRESS + i, 1, flute_songs[song][i]);
     }
+}
+
+/**
+ * Randomizes the Fairy Flute's music
+ *
+ * @param rom The rom struct
+ */
+void randomize_flute_song(dw_rom *rom)
+{
+    if (!RANDOMIZE_FLUTE_MUSIC(rom))
+        return;
+
+    printf("Randomizing flute music...\n");
+
+    // The original flute song is 71 bytes (FLUTE_SONG_SIZE), of which the first 3 are unlikely to be changed.
+    // Every song above still includes those in case a future change requires them.
+    // Since there is some sort of termination byte, some songs are initialized with fewer than FLUTE_SONG_SIZE bytes with no effect.
+    set_flute_song(rom, mt_rand(0, flute_song_count - 1));
 }
 
 

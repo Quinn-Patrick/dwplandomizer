@@ -163,6 +163,8 @@ uint64_t dwr_randomize(const char* input_file, uint64_t seed, char *flags,
 uint64_t dwr_plando(const char *input_file, const char *plando_text,
         const char *flags, const char *sprite_name, const char *output_dir);
 uint16_t set_text(dw_rom *rom, const size_t address, char *text);
+extern const uint8_t town_entrances[][4];
+extern const size_t town_entrance_count;
 uint16_t find_free_space(uint8_t *content, uint16_t start, uint8_t n);
 void check_free_space(uint8_t *content, uint16_t start);
 void print_rom_data(uint8_t *content, uint16_t start, uint8_t n);

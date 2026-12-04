@@ -102,6 +102,130 @@ export const CHEST_SPOTS = [
 export const MAX_CHESTS = 31;
 // The original game's gold chests: min-max gold. The randomizer gives them
 // all the amount from the "Gold Chest Contents" flag.
+/* ---- inns, key shops ---- */
+
+// in the order of the game's price tables (common/plando.c)
+export const INNS = { kol: 'Kol', brecconary: 'Brecconary', garinham: 'Garinham', cantlin: 'Cantlin', rimuldar: 'Rimuldar' };
+export const VANILLA_INNS = { kol: 20, brecconary: 6, garinham: 25, cantlin: 100, rimuldar: 55 };
+export const KEY_SHOPS = { cantlin: "Cantlin's key shop", rimuldar: "Rimuldar's key shop", tantegel: "Tantegel's key shop" };
+export const VANILLA_KEYS = { cantlin: 98, rimuldar: 53, tantegel: 85 };
+
+/* ---- music ---- */
+
+// by track number
+export const TRACKS = {
+  silence: 'Silence', title: 'Title screen', throne_room: 'Throne room', castle: 'Tantegel Castle', town: 'Town',
+  overworld: 'Overworld', dungeon_1: 'Dungeon 1 (highest)', dungeon_2: 'Dungeon 2', dungeon_3: 'Dungeon 3',
+  dungeon_4: 'Dungeon 4', dungeon_5: 'Dungeon 5', dungeon_6: 'Dungeon 6', dungeon_7: 'Dungeon 7',
+  dungeon_8: 'Dungeon 8 (lowest)', battle: 'Battle', dragonlord_battle: 'Dragonlord battle', ending: 'Ending',
+};
+// the music of each map in the original game
+export const VANILLA_MAP_MUSIC = { overworld: "overworld", charlock: "dungeon_1", hauksness: "dungeon_4", tantegel: "castle", tantegel_throne_room: "throne_room", charlock_throne_room: "dungeon_8", kol: "town", brecconary: "town", garinham: "town", cantlin: "town", rimuldar: "town", tantegel_basement: "castle", northern_shrine: "castle", southern_shrine: "castle", charlock_cave_1: "dungeon_2", charlock_cave_2: "dungeon_3", charlock_cave_3: "dungeon_4", charlock_cave_4: "dungeon_5", charlock_cave_5: "dungeon_6", charlock_cave_6: "dungeon_7", swamp_cave: "dungeon_1", mountain_cave_1: "dungeon_1", mountain_cave_2: "dungeon_2", garins_grave_1: "dungeon_1", garins_grave_2: "dungeon_2", garins_grave_3: "dungeon_3", garins_grave_4: "dungeon_4", erdricks_cave_1: "dungeon_1", erdricks_cave_2: "dungeon_2" };
+// music the game's code starts
+export const MUSIC_EVENTS = {
+  battle: ['Battle', 'battle'],
+  dragonlord_battle: ["The Dragonlord's 2nd form", 'dragonlord_battle'],
+  after_inn: ['After staying at an inn', 'town'],
+  after_rescue: ['After the princess is rescued', 'dungeon_1'],
+  after_return: ['After the princess is brought home', 'throne_room'],
+  after_rainbow_bridge: ['After the Rainbow Bridge appears', 'overworld'],
+};
+// the Fairy Flute's songs (common/flute_music.c)
+export const FLUTE_SONGS = Object.fromEntries([
+  ["original", "Original"],
+  ["megalovania_v2", "Megalovania v2"],
+  ["imperial_march_v2", "Imperial March v2"],
+  ["song_of_storms_v2", "Song of Storms v2"],
+  ["flight_of_the_bumblebee", "Flight of the bumblebee"],
+  ["au_clair_de_la_lune", "Au clair de la lune"],
+  ["fur_elise", "Fur Elise"],
+  ["sweet_child_o_mine", "Sweet Child O' Mine"],
+  ["tetris", "Tetris"],
+  ["brahms_lullaby", "Brahms' Lullaby"],
+  ["flute_of_echoing", "Flute of Echoing"],
+  ["gens_du_pays", "Gens du pays"],
+  ["histoire_sans_paroles", "Histoire sans paroles"],
+  ["i_was_made_for_loving_you", "I Was Made For Loving You"],
+  ["my_heart_will_go_on", "My Heart Will Go On"],
+  ["still_alive_v2", "Still Alive v2"],
+  ["final_fantasy_prelude", "Final Fantasy Prelude"],
+  ["final_fantasy_prelude_long_version", "Final Fantasy Prelude (long version)"],
+  ["inspector_gadget", "Inspector Gadget"],
+  ["morning_mood", "Morning Mood"],
+  ["call_to_the_cows", "Call to the Cows"],
+  ["o_canada", "O Canada"],
+  ["star_spangled_banner", "Star-Spangled Banner"],
+  ["a_nightmare_on_elm_street_intro", "A Nightmare on Elm Street Intro"],
+  ["final_fantasy_fanfare", "Final Fantasy Fanfare"],
+  ["mega_man_2_wily_map_v2", "Mega Man 2 Wily Map v2"],
+  ["protomans_whistle", "Protoman’s Whistle"],
+  ["monopoly_intro", "Monopoly Intro"],
+  ["zelda_2_flute", "Zelda 2 Flute"],
+  ["rygar", "Rygar"],
+  ["ace_attorney", "Ace Attorney"],
+  ["cave_story", "Cave Story"],
+  ["cave_story_long_version", "Cave Story (long version)"],
+  ["chrono_trigger", "Chrono Trigger"],
+  ["frere_jacques", "Frère Jacques"],
+  ["indiana_jones", "Indiana Jones"],
+  ["la_ptite_vie", "La p’tite vie"],
+  ["sea_of_stars_mountain_trail", "Sea of Stars – Mountain Trail"],
+  ["shadows_theme", "Shadow’s Theme"],
+  ["to_be_with_you", "To Be With You"],
+  ["twinkle_twinkle_little_star", "Twinkle Twinkle Little Star"],
+  ["waverace_64", "Waverace 64"],
+  ["we_will_rock_you", "We Will Rock You"],
+  ["zelda_1_flute", "Zelda 1 Flute"],
+  ["barbie_girl", "Barbie Girl"],
+  ["blue_danube", "Blue Danube"],
+  ["careless_whisper", "Careless Whisper"],
+  ["chip_n_dale", "Chip N’ Dale"],
+  ["duck_tales_intro", "Duck Tales Intro"],
+  ["duck_tales_moon_level", "Duck Tales Moon Level"],
+  ["el_bimbo", "El Bimbo"],
+  ["super_mario_rpg_forest_maze", "Super Mario RPG Forest Maze"],
+  ["frosty_the_snowman", "Frosty The Snowman"],
+  ["happy_birthday_short_version", "Happy Birthday (short version)"],
+  ["happy_birthday", "Happy Birthday"],
+  ["journey_to_silius_intro", "Journey To Silius Intro"],
+  ["la_marseillaise", "La Marseillaise"],
+  ["marche_funebre", "Marche Funèbre"],
+  ["pachelbels_canon", "Pachelbel’s Canon"],
+  ["rudolph_the_red_nosed_reindeer", "Rudolph the red-nosed reindeer"],
+  ["ff6_searching_for_friends", "FF6 Searching for Friends"],
+  ["when_the_saints_come_marching_in", "When The Saints Come Marching In"],
+  ["yankee_doodle", "Yankee Doodle"],
+  ["life_force", "Life Force"],
+  ["never_gonna_give_you_up", "Never Gonna Give You Up"],
+  ["fort_boyard", "Fort Boyard"],
+  ["smurfs", "Smurfs"],
+  ["smb1_fanfare", "SMB1 Fanfare"],
+  ["jurassic_park", "Jurassic Park"]
+]);
+
+export function vanillaMusic() {
+  const m = { maps: { ...VANILLA_MAP_MUSIC } };
+  for (const [k, [, t]] of Object.entries(MUSIC_EVENTS)) m[k] = t;
+  m.flute = 'original';
+  return m;
+}
+
+/* ---- town entrances ---- */
+
+// Random Town Entrances' places (common/dwr.c town_entrances); the first is the original
+const ENTRANCE_LIST = {
+  garinham: [[0, 14], [13, 19], [19, 12]],
+  kol: [[19, 23], [3, 0], [13, 0], [23, 8], [23, 16], [2, 23], [0, 9]],
+  brecconary: [[0, 15], [14, 0], [29, 14]],
+  rimuldar: [[29, 14], [0, 3], [29, 0], [29, 29], [0, 29]],
+  hauksness: [[0, 10], [0, 7], [0, 3], [3, 0], [7, 0], [15, 0], [18, 0], [19, 3], [19, 6], [19, 9], [19, 11],
+    [19, 16], [19, 18], [16, 19], [12, 19], [9, 19], [7, 19], [2, 19], [1, 19], [0, 19], [0, 17]],
+  cantlin: [[15, 0], [25, 0], [29, 4], [29, 15], [29, 21], [20, 29], [9, 29], [0, 19], [0, 9], [0, 4]],
+};
+export const TOWN_ENTRANCES = Object.fromEntries(Object.entries(ENTRANCE_LIST).map(([k, l]) => [k, l.map(([x, y]) => ({ x, y }))]));
+export const VANILLA_ENTRANCES = Object.fromEntries(Object.entries(TOWN_ENTRANCES).map(([k, l]) => [k, { ...l[0] }]));
+export const entranceAllowed = (town, e) => !!(TOWN_ENTRANCES[town] && e && TOWN_ENTRANCES[town].some(s => s.x === e.x && s.y === e.y));
+
 export const VANILLA_GOLD = {
   'tantegel:1,13': [6, 13], 'tantegel:1,15': [6, 13], 'tantegel:2,14': [6, 13], 'tantegel:3,15': [6, 13],
   'tantegel_throne_room:4,4': [120, 120], 'garinham:8,5': [10, 17], 'charlock_throne_room:11,12': [500, 755],
