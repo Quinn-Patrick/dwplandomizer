@@ -386,7 +386,25 @@ The game gives `min` plus a random number from 0 to `max - min`, using one
 random byte, so the number of possible amounts (`max - min + 1`) must be 1, 2,
 4, 8, 16, 32, 64, 128 or 256. Amounts go up to 65535. The original game's
 amounts were 5-20, 6-13, 10-17, 120 and 500-755 (the web app has a button to
-use them). The search spots always use the flag's amount.
+use them).
+
+A search spot that holds gold takes its amount the same way, from
+`search_gold`:
+
+```json
+"search": {"overworld": "gold", "kol": "fairy_flute", "hauksness": "gold"},
+"search_gold": {"hauksness": {"min": 1000, "max": 1031}}
+```
+
+Here the overworld spot gives the flag's amount and Hauksness 1000-1031 gold.
+In the original game, searching gives the item every time (the game only checks
+that the hero doesn't have the quest items yet), so a search spot with gold
+works like a gold chest instead: the game puts the spot on its list of opened
+chests, and searching there again finds nothing until that list is cleared
+(when a game is loaded). That list has x/y coordinates only, so a search spot
+with gold can't have the same coordinates as any chest, on any map; only the
+overworld spot can (Kol's and Hauksness's spots match no chest location).
+Herbs and keys at a search spot can still be found again and again.
 
 ### `player`
 
@@ -640,12 +658,13 @@ areas are `tantegel`, `tantegel_throne_room`, `charlock_throne_room`, `kol`,
 `northern_shrine` and `southern_shrine`. The NPCs tab shows each NPC's name.
 
 **`vendors`** does what Shuffle Vendors does: it says which NPC runs which of
-the 17 vendors that flag moves around. Each vendor is named after the NPC who
+the 17 vendors that flag moves around, plus Rimuldar's key shop, which the flag
+never moves. Each vendor is named after the NPC who
 runs it in the original game: `kol_weapons`, `brecconary_weapons`,
 `garinham_weapons`, `cantlin_weapons_1`, `cantlin_weapons_2`,
 `cantlin_weapons_3`, `rimuldar_weapons`, `kol_items`, `brecconary_items`,
 `garinham_items`, `cantlin_items_1`, `cantlin_items_2`, `cantlin_keys`,
-`tantegel_keys`, `brecconary_fairy_water`, `cantlin_fairy_water` and
+`rimuldar_keys`, `tantegel_keys`, `brecconary_fairy_water`, `cantlin_fairy_water` and
 `cantlin_radishes`. Only the NPCs who run one of those in the original game can
 be listed (NPCs left out keep their own), and every vendor must end up with
 exactly one NPC. A weapon shop keeps its items (`shops.weapon_shops` uses the

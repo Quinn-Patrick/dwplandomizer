@@ -507,39 +507,39 @@ static void parse_world(pctx *c, const json_value *world)
 }
 
 /**
- * Parses a gold chest's "gold": {"min": .., "max": ..}. The game gives
- * min + (a random number & (max - min)), so max - min + 1 must be a power of 2
- * up to 256.
+ * Parses the "gold": {"min": .., "max": ..} of a gold chest or search spot
+ * (`name`, e.g. "chest #3"). The game gives min + (a random number &
+ * (max - min)), so max - min + 1 must be a power of 2 up to 256.
  */
-static BOOL parse_gold(pctx *c, const json_value *v, int n, int item,
-        int *min, int *max)
+static BOOL parse_gold(pctx *c, const json_value *v, const char *name,
+        int item, int *min, int *max)
 {
     static const char *const keys[] = { "min", "max" };
     char what[64];
     int range;
     BOOL ok;
 
-    snprintf(what, sizeof(what), "chest #%d \"gold\"", n);
+    snprintf(what, sizeof(what), "%s \"gold\"", name);
     if (!expect_type(c, v, JSON_OBJECT, what))
         return FALSE;
     check_keys(c, v, what, keys, 2);
-    snprintf(what, sizeof(what), "chest #%d gold \"min\"", n);
+    snprintf(what, sizeof(what), "%s gold \"min\"", name);
     ok = get_int(c, json_get(v, "min"), what, 0, 65535, min);
-    snprintf(what, sizeof(what), "chest #%d gold \"max\"", n);
+    snprintf(what, sizeof(what), "%s gold \"max\"", name);
     ok = get_int(c, json_get(v, "max"), what, 0, 65535, max) && ok;
     if (!ok)
         return FALSE;
     if (item != GOLD) {
-        perr(c, v, "chest #%d has a gold amount but holds %s, not gold", n,
-                item_names[item]);
+        perr(c, v, "%s has a gold amount but holds %s, not gold", name,
+                item ? item_names[item] : "nothing");
         return FALSE;
     }
     range = *max - *min + 1;
     if (range < 1 || range > 256 || (range & (range - 1))) {
-        perr(c, v, "chest #%d: the gold amount can't be %d-%d. The game adds a "
+        perr(c, v, "%s: the gold amount can't be %d-%d. The game adds a "
                 "random number to the minimum, so the number of possible "
                 "amounts (max - min + 1) must be 1, 2, 4, 8, 16, 32, 64, 128 "
-                "or 256", n, *min, *max);
+                "or 256", name, *min, *max);
         return FALSE;
     }
     return TRUE;
@@ -547,7 +547,8 @@ static BOOL parse_gold(pctx *c, const json_value *v, int n, int item,
 
 static void parse_treasures(pctx *c, const json_value *t)
 {
-    static const char *const keys[] = { "chests", "search", "search_guards" };
+    static const char *const keys[] = { "chests", "search", "search_guards",
+            "search_gold" };
     static const char *const chest_keys[] = { "map", "x", "y", "item", "guard",
             "gold" };
     dw_plando *p = c->p;
@@ -561,7 +562,7 @@ static void parse_treasures(pctx *c, const json_value *t)
 
     if (!expect_type(c, t, JSON_OBJECT, "\"treasures\""))
         return;
-    check_keys(c, t, "\"treasures\"", keys, 3);
+    check_keys(c, t, "\"treasures\"", keys, 4);
     p->has_treasures = TRUE;
 
     chests = json_get(t, "chests");
@@ -592,9 +593,11 @@ static void parse_treasures(pctx *c, const json_value *t)
                     guards++;
                 }
                 gold_min = gold_max = PLANDO_UNSET;
-                if ((v = json_get(chest, "gold")))
-                    ok = parse_gold(c, v, (int)i + 1, item, &gold_min,
-                            &gold_max) && ok;
+                if ((v = json_get(chest, "gold"))) {
+                    snprintf(what, sizeof(what), "chest #%d", (int)i + 1);
+                    ok = parse_gold(c, v, what, item, &gold_min, &gold_max)
+                            && ok;
+                }
                 if (!ok)
                     continue;
                 if (item == 0) {
@@ -646,6 +649,24 @@ static void parse_treasures(pctx *c, const json_value *t)
                 if (chest && get_name(c, chest, what, item_names,
                         ITEM_NAME_COUNT, &item))
                     p->search_items[i] = item;
+            }
+        }
+    }
+
+    /* gold amounts for search spots that hold gold */
+    search = json_get(t, "search_gold");
+    if (search && expect_type(c, search, JSON_OBJECT,
+                "treasures \"search_gold\"")) {
+        check_keys(c, search, "treasures \"search_gold\"", search_names, 3);
+        for (i=0; i < 3; i++) {
+            if (!(v = json_get(search, search_names[i])))
+                continue;
+            snprintf(what, sizeof(what), "the %s search spot",
+                    search_names[i]);
+            if (parse_gold(c, v, what, p->search_items[i], &gold_min,
+                    &gold_max)) {
+                p->search_gold[i][0] = gold_min;
+                p->search_gold[i][1] = gold_max;
             }
         }
     }
@@ -1321,7 +1342,8 @@ static const struct {
     { 0x06, "rimuldar_weapons" }, { 0x07, "kol_items" },
     { 0x08, "brecconary_items" }, { 0x09, "garinham_items" },
     { 0x0a, "cantlin_items_1" }, { 0x0b, "cantlin_items_2" },
-    { 0x0c, "cantlin_keys" }, { 0x0e, "tantegel_keys" },
+    { 0x0c, "cantlin_keys" }, { 0x0d, "rimuldar_keys" },
+        { 0x0e, "tantegel_keys" },
     { 0x0f, "brecconary_fairy_water" }, { 0x10, "cantlin_fairy_water" },
     { 0x45, "cantlin_radishes" }
 };
@@ -1603,6 +1625,8 @@ dw_plando *plando_parse(const char *text)
     }
     for (i=0; i < 2; i++)
         p->search_guard[i] = PLANDO_UNSET;
+    for (i=0; i < 3; i++)
+        p->search_gold[i][0] = p->search_gold[i][1] = PLANDO_UNSET;
     for (i=0; i < 10; i++)
         p->spell_cost[i] = PLANDO_UNSET;
     for (i=0; i < PLANDO_EQUIPMENT_COUNT; i++)
@@ -1838,21 +1862,123 @@ BOOL plando_apply_treasures(dw_rom *rom)
 #define GOLD_BASE_LO    0xe33c
 #define GOLD_BASE_HI    0xe340
 #define GOLD_ADD        0xe365  /* adds the random part, gives the gold */
-#define MAX_GOLD_TIERS  (PLANDO_MAX_CHESTS + 1)
+#define MAX_GOLD_TIERS  (PLANDO_MAX_CHESTS + 3 + 1)
+/* rewrite_search_take_code() in chests.c: the SEARCH code ends a find with
+ * jmp $e224 (TAKE's code for the item in A); $e18a is "nothing here" */
+#define SEARCH_FOUND_JMP 0xe12d
+#define SEARCH_ITEMS     0xe13f
+#define SEARCH_NOTHING   0xe18a
+#define TAKE_ITEM        0xe224
+#define OPENED_CHESTS    0x601c  /* (x, y) of the chests opened on this map */
 
 /**
- * Gives chests their own gold amounts. Chest item GOLD keeps the amount from
- * the flags; GOLD + n uses entry n of a new table of amounts. Run after
- * chest_gold_amount() and after anything that changes chest contents.
+ * Returns the tier for an amount, adding it to the table if it's new.
  */
-void plando_apply_gold(dw_rom *rom)
+static size_t gold_tier(uint16_t *base, uint8_t *mask, size_t *n, int b, int m)
+{
+    size_t tier;
+
+    for (tier=1; tier < *n; tier++)
+        if (base[tier] == b && mask[tier] == m)
+            return tier;
+    base[*n] = b;
+    mask[*n] = m;
+    return (*n)++;
+}
+
+/**
+ * Search spots with gold: the game gives an item found by searching every
+ * time, which is fine for the quest items it was made for (the TAKE code
+ * checks that the hero doesn't have them yet), but gold could be had again
+ * and again. This makes the SEARCH code put the spot on the list of opened
+ * chests when it gives gold, and find nothing while it's on the list. The
+ * list is what makes opened chests look opened; it only holds chest tiles
+ * that way, so another tile on it looks the same.
+ */
+static void search_gold_once(dw_rom *rom)
+{
+    uint16_t h;
+
+    if (rom->content[SEARCH_FOUND_JMP] != 0x4c ||
+            rom->content[SEARCH_FOUND_JMP + 1] != (TAKE_ITEM & 0xff) ||
+            rom->content[SEARCH_FOUND_JMP + 2] != (TAKE_ITEM >> 8)) {
+        fprintf(stderr, "Plando warning: the SEARCH code isn't where it "
+                "should be, so gold at a search spot can be found again "
+                "and again.\n");
+        return;
+    }
+    h = find_free_space(rom->content, 0xc422, 67);
+    vpatch(rom, SEARCH_FOUND_JMP + 1, 2, h & 0xff, h >> 8);
+    vpatch(rom, h, 67,
+        /* A = the search item, X = the search spot, $0e = $ff (searching) */
+        0xc9, GOLD,                     /*    cmp #GOLD                     */
+        0x90, 0x35,                     /*    bcc go     ; not gold         */
+        0xa0, 0x00,                     /*    ldy #0                        */
+        0xa5, 0x3a,                     /* -  lda X_POS  ; on the list?     */
+        0xd9, OPENED_CHESTS & 0xff, OPENED_CHESTS >> 8,  /* cmp list,y      */
+        0xd0, 0x07,                     /*    bne +                         */
+        0xa5, 0x3b,                     /*    lda Y_POS                     */
+        0xd9, (OPENED_CHESTS + 1) & 0xff, OPENED_CHESTS >> 8, /* cmp list+1,y */
+        0xf0, 0x28,                     /*    beq taken                     */
+        0xc8,                           /* +  iny                           */
+        0xc8,                           /*    iny                           */
+        0xc0, 0x10,                     /*    cpy #16                       */
+        0xd0, 0xec,                     /*    bne -                         */
+        0xa0, 0x00,                     /*    ldy #0     ; add it in the    */
+        0xb9, OPENED_CHESTS & 0xff, OPENED_CHESTS >> 8, /* - lda list,y ; first free entry */
+        0x19, (OPENED_CHESTS + 1) & 0xff, OPENED_CHESTS >> 8, /* ora list+1,y */
+        0xf0, 0x08,                     /*    beq +                         */
+        0xc8,                           /*    iny                           */
+        0xc8,                           /*    iny                           */
+        0xc0, 0x10,                     /*    cpy #16                       */
+        0xd0, 0xf2,                     /*    bne -                         */
+        0xf0, 0x0a,                     /*    beq give   ; the list's full  */
+        0xa5, 0x3a,                     /* +  lda X_POS                     */
+        0x99, OPENED_CHESTS & 0xff, OPENED_CHESTS >> 8, /* sta list,y       */
+        0xa5, 0x3b,                     /*    lda Y_POS                     */
+        0x99, (OPENED_CHESTS + 1) & 0xff, OPENED_CHESTS >> 8, /* sta list+1,y */
+        0xbd, SEARCH_ITEMS & 0xff, SEARCH_ITEMS >> 8, /* give: lda item,x   */
+        0x4c, TAKE_ITEM & 0xff, TAKE_ITEM >> 8,       /* go: jmp $e224      */
+        0xa9, 0x00,                     /* taken: lda #0                    */
+        0x85, 0x0e,                     /*    sta $0e    ; not searching    */
+        0x4c, SEARCH_NOTHING & 0xff, SEARCH_NOTHING >> 8); /* jmp $e18a     */
+}
+
+/**
+ * Gives chests and search spots their own gold amounts. Item GOLD keeps the
+ * amount from the flags; GOLD + n uses entry n of a new table of amounts. Run
+ * after chest_gold_amount() and after anything that changes chest contents.
+ */
+BOOL plando_apply_gold(dw_rom *rom)
 {
     dw_plando *p = rom->plando;
+    dwr_search_table *search = rom->search_table;
     uint16_t base[MAX_GOLD_TIERS];
     uint8_t mask[MAX_GOLD_TIERS];
     uint16_t code, table;
-    size_t i, n, tier, size;
-    int b, m;
+    size_t i, j, n, size;
+    BOOL search_gold = FALSE;
+
+    /* The list of opened chests has positions but no maps, so a gold search
+     * spot on it would also open every chest at the same x and y. */
+    for (i=0; i < 3; i++) {
+        if (search->item[i] != GOLD)
+            continue;
+        for (j=0; j < CHEST_COUNT; j++) {
+            if (rom->chests[j].x == search->x[i] &&
+                    rom->chests[j].y == search->y[i]) {
+                fprintf(stderr, "Plando error: the %s search spot holds gold "
+                        "and is at (%d, %d), the same position as the chest "
+                        "in %s. The game remembers found gold by position "
+                        "only, so that chest would look already opened. Move "
+                        "the chest or the search spot, or put something "
+                        "other than gold there.\n", search_names[i],
+                        search->x[i], search->y[i],
+                        map_names[rom->chests[j].map]);
+                return FALSE;
+            }
+        }
+    }
 
     n = 1;
     base[0] = rom->content[GOLD_BASE_LO] | (rom->content[GOLD_BASE_HI] << 8);
@@ -1862,19 +1988,22 @@ void plando_apply_gold(dw_rom *rom)
             continue;
         if (rom->chests[i].item != GOLD)
             continue;  /* e.g. a flag replaced it */
-        b = p->chest_gold[i][0];
-        m = p->chest_gold[i][1] - b;
-        for (tier=1; tier < n; tier++)
-            if (base[tier] == b && mask[tier] == m)
-                break;
-        if (tier == n) {
-            base[n] = b;
-            mask[n++] = m;
-        }
-        rom->chests[i].item = GOLD + tier;
+        rom->chests[i].item = GOLD + gold_tier(base, mask, &n,
+                p->chest_gold[i][0], p->chest_gold[i][1] - p->chest_gold[i][0]);
     }
+    for (i=0; i < 3; i++) {
+        if (search->item[i] != GOLD)
+            continue;
+        search_gold = TRUE;
+        if (p->search_gold[i][0] != PLANDO_UNSET)
+            search->item[i] = GOLD + gold_tier(base, mask, &n,
+                    p->search_gold[i][0],
+                    p->search_gold[i][1] - p->search_gold[i][0]);
+    }
+    if (search_gold)
+        search_gold_once(rom);
     if (n == 1)
-        return;
+        return TRUE;
 
     /* The table comes first, as (mask, base lo, base hi) for each amount, and
      * the code after it. find_free_space() takes 0xff bytes as free, so the
@@ -1914,6 +2043,7 @@ void plando_apply_gold(dw_rom *rom)
         0xa9, GOLD,                             /* lda #GOLD                */
         0x85, 0xde,                             /* sta $de    ; chest item  */
         0x4c, GOLD_ADD & 0xff, GOLD_ADD >> 8);  /* jmp $e365                */
+    return TRUE;
 }
 
 BOOL plando_apply_world(dw_rom *rom)

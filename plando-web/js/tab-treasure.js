@@ -60,22 +60,37 @@ const vanillaGold = (m, x, y) => {
 const sameGold = (a, b) => (!a && !b) || (a && b && a.min === b.min && a.max === b.max);
 const randomOpts = { contents: true, locations: false, noArmor: false, guards: false, unguardedSearch: false, oneGold: true };
 
-function setGold(c, g) {
-  if (g) c.gold = { min: g.min, max: g.max };
-  else delete c.gold;
+/** Setters for the gold amount of a chest or a search spot */
+const chestGold = c => ({
+  get: () => c.gold,
+  set: g => { if (g) c.gold = { min: g.min, max: g.max }; else delete c.gold; },
+});
+const searchGold = k => ({
+  get: () => (state.plando.treasures.search_gold || {})[k],
+  set: g => {
+    const t = state.plando.treasures;
+    if (!t.search_gold) t.search_gold = {};
+    if (g) t.search_gold[k] = { min: g.min, max: g.max };
+    else delete t.search_gold[k];
+  },
+});
+
+function setGold(holder, g) {
+  holder.set(g);
   changed('treasures');
   render(root);
 }
 
-/** The amount of gold in a gold chest: the flag's, or its own */
-function goldEditor(c) {
-  const custom = !!c.gold;
-  const van = vanillaGold(c.map, c.x, c.y);
+/** The amount of gold in a gold chest or search spot: the flag's, or its own.
+ *  van: the original game's amount, if it has one. */
+function goldEditor(holder, van) {
+  const c = holder;
+  const custom = !!holder.get();
   const mode = el('select', {}, options({ flag: `As Gold Chest Contents says (${flagGoldText()})`, custom: 'Its own amount' }, custom ? 'custom' : 'flag'));
   mode.addEventListener('change', () => setGold(c, mode.value === 'custom' ? (van || { min: 500, max: 755 }) : null));
   const rows = [el('div', { class: 'npc-row' }, el('label', {}, 'Gold: ', mode))];
   if (custom) {
-    const g = c.gold;
+    const g = holder.get();
     const min = el('input', { type: 'number', min: 0, max: 65535, value: g.min, style: { width: '6em' } });
     // the game adds a random number from 0 to 2^n - 1
     const maxOpts = {};
@@ -93,7 +108,7 @@ function goldEditor(c) {
     rows.push(el('div', { class: 'npc-row' }, el('label', {}, 'From ', min), el('label', {}, ' to ', max)));
   }
   rows.push(el('div', { class: 'buttons' },
-    van ? el('button', { type: 'button', class: 'small', text: `Original game (${goldText(van)})`, disabled: sameGold(c.gold, van),
+    van ? el('button', { type: 'button', class: 'small', text: `Original game (${goldText(van)})`, disabled: sameGold(holder.get(), van),
       title: 'The amount this chest has in the original game', onclick: () => setGold(c, van) }) : null,
     randomButton('Random', "A random amount, as the Gold Chest Contents flag's Random option picks it (from 1 to 2000 gold, with a random spread)",
       null, () => setGold(c, R.randomGold()))));
@@ -273,7 +288,8 @@ function mapCard(m, ctx) {
       if (def) tip += `\nOriginal game: ${D.ITEMS[def]}${def === 'gold' && van ? ` (${goldText(van)})` : ''}`;
     } else if (h && h.kind === 'search') {
       const item = state.plando.treasures.search[h.key];
-      tip += `: search spot, ${item === 'none' ? 'nothing' : D.ITEMS[item]}`;
+      const sg = (state.plando.treasures.search_gold || {})[h.key];
+      tip += `: search spot, ${item === 'none' ? 'nothing' : D.ITEMS[item]}${item === 'gold' ? ` (${sg ? goldText(sg) : flagGoldText()})` : ''}`;
     } else if (h && h.kind === 'princess') {
       const here = h.spot.map === ctx.princess.map && h.spot.x === ctx.princess.x && h.spot.y === ctx.princess.y;
       tip += here ? ': the princess is held here'
@@ -325,7 +341,7 @@ function chestPanel(ctx) {
           setItem(m, x, y, def);
           render(root);
         } })),
-    ...(cur === 'gold' ? goldEditor(c) : []),
+    ...(cur === 'gold' ? goldEditor(chestGold(c), vanillaGold(m, x, y)) : []),
     el('div', { class: 'npc-row' }, el('label', {}, 'Guard: ', guardSelect(guard, !!cur, v => setChestGuard(m, x, y, v)))),
     el('p', { class: 'hint', text: def ? `The original game has a chest with ${D.ITEMS[def]}${def === 'gold' && vanillaGold(m, x, y) ? ` (${goldText(vanillaGold(m, x, y))})` : ''} here.` : 'The original game has no chest here.' }),
     conflict.length ? el('p', { class: 'bad', text: `${D.MAP_LABELS[conflict[0]]} also has a chest at (${x}, ${y}). The game remembers opened chests by their coordinates only, so only one of them can be used.` }) : null,
@@ -343,8 +359,13 @@ function searchPanel() {
       selField(['treasures', 'search', k], { none: '— nothing —', ...D.ITEMS }, { onchange: () => {
         // an empty spot can't be guarded
         if (state.plando.treasures.search[k] === 'none' && sGuards[k]) setSearchGuard(k, '');
+        if (state.plando.treasures.search[k] !== 'gold') searchGold(k).set(null);
         render(root);
       } }))),
+    ...(state.plando.treasures.search[k] === 'gold' ? goldEditor(searchGold(k), null) : []),
+    ...(state.plando.treasures.search[k] === 'gold' ? [el('p', { class: 'hint', text:
+      'Gold is found once, like a gold chest: the game puts the spot on its list of opened chests, '
+      + 'so it comes back when the list is cleared (loading a game) and no chest can share its x and y.' })] : []),
     el('div', { class: 'npc-row' }, D.GUARDED_SEARCH_SPOTS.includes(k)
       ? el('label', {}, 'Guard: ', guardSelect(sGuards[k], state.plando.treasures.search[k] !== 'none', v => setSearchGuard(k, v)))
       : el('span', { class: 'hint', text: 'Guarded by its own fixed encounter (Encounters tab).' })),

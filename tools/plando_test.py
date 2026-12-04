@@ -408,6 +408,15 @@ def main():
                   str(npcs.get(3)) + str(npcs.get(6)))
             check("the Dragonlord moved", any(n[2] == 0x70 for n in npcs[3])
                   and not any(n[2] == 0x70 for n in npcs[2]), str(npcs.get(2)))
+        p["npcs"] = {"vendors": {"kol_13": "rimuldar_keys", "rimuldar_13": "kol_weapons"}}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("Rimuldar's key shop can be moved", code == 0 and made, out)
+        if made:
+            npcs = rom_npcs(rom_content(made))
+            ctrls = {m: [n[2] for n in l] for m, l in npcs.items()}
+            check("Rimuldar's key shop moved to Kol",
+                  (22, 12, 0x0d) in npcs[3] and sum(c.count(0x0d) for c in ctrls.values()) == 1
+                  and sum(c.count(0x00) for c in ctrls.values()) == 1, str(npcs.get(3)))
         p["npcs"] = {"dragonlord": "tantegel_throne_room_5"}
         code, out, crc, made = generate(binary, rom, p, tmp)
         check("accepted: Gwaelin as the Dragonlord", code == 0 and made, out)
@@ -542,6 +551,45 @@ def main():
             bad_gold.append((name, p))
         for name, plando in bad_gold:
             code, out, crc, made = generate(binary, rom, plando, tmp)
+            check(f"rejected: {name}", code != 0 and not made, out)
+
+        # search spot gold: its own amounts, and found only once
+        SEARCH_JMP, SEARCH_ITEMS = 0xe12d, 0xe13f
+        check("search spots are found by the original code",
+              full_rom[16 + 0x1c000 + SEARCH_JMP - 0xc000:][:3] == bytes([0x4c, 0x24, 0xe2]))
+        p = copy.deepcopy(base)
+        p["treasures"]["search"]["overworld"] = "gold"
+        p["treasures"]["search"]["kol"] = "gold"
+        p["treasures"]["search_gold"] = {"kol": {"min": 1000, "max": 1000}}
+        p["treasures"]["chests"][0]["gold"] = {"min": 6, "max": 13}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("search spots with gold generate a ROM", code == 0 and made, out)
+        if made:
+            content, items = chest_items(made)
+            sitems = list(content[SEARCH_ITEMS:SEARCH_ITEMS + 3])
+            check("a search spot's gold amount gets its own item",
+                  sitems[:2] == [0x12, 0x14] and items[0] == 0x13, str(sitems))
+            check("search spots give the gold amounts the file says",
+                  chest_gold(content, 0x14) == {1000} and chest_gold(content, 0x12) == set(range(560, 816)))
+            check("searching for gold goes through the find-once code",
+                  content[SEARCH_JMP:SEARCH_JMP + 3] != bytes([0x4c, 0x24, 0xe2]))
+        bad_search = [
+            ("search gold on a spot without gold", {"kol": {"min": 1, "max": 1}}, None),
+            ("search gold with 3 possible values", {"kol": {"min": 1, "max": 3}}, None),
+            ("search gold on an unknown spot", {"tantegel": {"min": 1, "max": 1}}, None),
+            # the game remembers found gold by x and y only
+            ("a gold search spot at a chest's x and y", {}, True),
+        ]
+        for name, sg, clash in bad_search:
+            p = copy.deepcopy(base)
+            if name != "search gold on a spot without gold":
+                p["treasures"]["search"]["kol"] = "gold"
+            p["treasures"]["search_gold"] = sg
+            if clash:
+                c0 = p["treasures"]["chests"][0]
+                p["treasures"]["search"]["overworld"] = "gold"
+                p["world"]["search_spot"] = {"x": c0["x"], "y": c0["y"]}
+            code, out, crc, made = generate(binary, rom, p, tmp)
             check(f"rejected: {name}", code != 0 and not made, out)
 
         # inn and key prices, music, town entrances

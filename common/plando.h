@@ -25,7 +25,7 @@
 #define PLANDO_UNSET           (-1)
 #define PLANDO_MAX_STAIRS      40  /* staircase pairs */
 #define PLANDO_MAX_GUARDS      5   /* spare entries in the fixed encounter table */
-#define PLANDO_VENDOR_COUNT    17  /* vendors Shuffle Vendors can move */
+#define PLANDO_VENDOR_COUNT    18  /* vendors Shuffle Vendors can move */
 #define PLANDO_NPC_MAX         136
 #define PLANDO_DIALOG_COUNT    298 /* dialog entries (19 blocks of 16, the last has 10) */
 #define PLANDO_MAX_DIALOG      512 /* bytes in one dialog entry */
@@ -109,6 +109,7 @@ typedef struct dw_plando {
     uint8_t search_items[3];                /* overworld, kol, hauksness */
     int chest_guard[PLANDO_MAX_CHESTS];     /* enemy, or PLANDO_UNSET */
     int chest_gold[PLANDO_MAX_CHESTS][2];   /* min, max; or PLANDO_UNSET */
+    int search_gold[3][2];                  /* the same, for search spots */
     int search_guard[2];                    /* overworld, kol */
 
     /* enemies: PLANDO_UNSET means "leave as is" */
@@ -197,7 +198,7 @@ void plando_sanitize_flags(dw_rom *rom);
 
 /* Individual steps, called from apply_stuff_to_rom() in dwr.c */
 BOOL plando_apply_treasures(dw_rom *rom);
-void plando_apply_gold(dw_rom *rom);
+BOOL plando_apply_gold(dw_rom *rom);
 BOOL plando_apply_world(dw_rom *rom);
 void plando_apply_spikes(dw_rom *rom);
 BOOL plando_apply_guards(dw_rom *rom);

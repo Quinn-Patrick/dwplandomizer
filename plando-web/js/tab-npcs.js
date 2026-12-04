@@ -145,7 +145,7 @@ function panel(all) {
     const rv = el('button', { type: 'button', class: 'revert' + (assign[r.key] === van.key ? ' hidden' : ''), text: '↺',
       title: `Back to ${van.label}`, onclick: () => { setVendor(r.key, van.key); render(root); } });
     parts.push(el('div', { class: 'npc-row' }, el('label', {}, 'Runs ', sel), rv,
-      el('div', { class: 'hint', text: "Choosing a vendor that another NPC runs swaps the two (like Shuffle Vendors). Shops keep their items: edit them on the Shops tab under their original town's name." })));
+      el('div', { class: 'hint', text: "Choosing a vendor that another NPC runs swaps the two (like Shuffle Vendors). Shops keep their items: edit them on the Shops tab under their original town's name. Shuffle Vendors never moves Rimuldar's key shop, but the plando can." })));
   }
 
   // the Dragonlord

@@ -172,6 +172,7 @@ export function randomTreasure(p, vanillaChests, opts) {
   });
   t.chests = chests;
   t.search_guards = {};
+  t.search_gold = {};
 }
 
 /**
@@ -529,10 +530,13 @@ export function randomZoneLayout(p) {
 
 /* ---- NPCs: npc_shenanigans() in common/dwr.c ---- */
 
-/** Shuffle Vendors: which NPC runs each of the 17 vendors */
+/** Shuffle Vendors: which NPC runs each of the 17 vendors it moves (all but
+ *  Rimuldar's key shop, which the plando can move but the randomizer never does) */
+export const FIXED_VENDOR = 'rimuldar_keys';
 export function randomVendors(p) {
-  const sellers = NL.VENDOR_ROLES.map(r => NL.VANILLA_SELLER[r.key]);
-  const roles = shuffle(NL.VENDOR_ROLES.map(r => r.key));
+  const moved = NL.VENDOR_ROLES.filter(r => r.key !== FIXED_VENDOR);
+  const sellers = moved.map(r => NL.VANILLA_SELLER[r.key]);
+  const roles = shuffle(moved.map(r => r.key));
   p.npcs.vendors = {};
   sellers.forEach((s, i) => { if (NL.VANILLA_SELLER[roles[i]] !== s) p.npcs.vendors[s] = roles[i]; });
 }

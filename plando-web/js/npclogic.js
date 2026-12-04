@@ -21,7 +21,8 @@ export const VENDOR_ROLES = [
   [0x06, 'rimuldar_weapons', "Rimuldar's weapon shop"], [0x07, 'kol_items', "Kol's item shop"],
   [0x08, 'brecconary_items', "Brecconary's item shop"], [0x09, 'garinham_items', "Garinham's item shop"],
   [0x0a, 'cantlin_items_1', "Cantlin's item shop 1"], [0x0b, 'cantlin_items_2', "Cantlin's item shop 2"],
-  [0x0c, 'cantlin_keys', "Cantlin's key shop"], [0x0e, 'tantegel_keys', "Tantegel's key shop"],
+  [0x0c, 'cantlin_keys', "Cantlin's key shop"], [0x0d, 'rimuldar_keys', "Rimuldar's key shop"],
+  [0x0e, 'tantegel_keys', "Tantegel's key shop"],
   [0x0f, 'brecconary_fairy_water', "Brecconary's Fairy Water"], [0x10, 'cantlin_fairy_water', "Cantlin's Fairy Water"],
   [0x45, 'cantlin_radishes', 'the radish seller'],
 ].map(([ctrl, key, label]) => ({ ctrl, key, label }));
@@ -94,7 +95,6 @@ export function dragonlordProblem(r, flags) {
 export function describe(ctrl) {
   const role = ROLE_BY_CTRL[ctrl];
   if (role && ctrl !== 0x45) return `Runs ${role.label}`;
-  if (ctrl === 0x0d) return "Runs Rimuldar's key shop (can't be moved)";
   if (ctrl >= 0x11 && ctrl <= 0x15) return 'Innkeeper';
   if (ctrl === 0x45) return 'Sells radishes (talks)';
   if (ctrl >= 0x16 && ctrl <= 0x5d) return 'Talks';

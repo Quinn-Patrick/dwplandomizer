@@ -4398,8 +4398,8 @@ BOOL apply_stuff_to_rom(dw_rom *rom)
     forfeit_trigger(rom);
     stat_build_choices(rom);
     not_sharing_the_world(rom);
-    if (plando)
-        plando_apply_gold(rom);
+    if (plando && !plando_apply_gold(rom))
+        return FALSE;
     /* after everything else that changes text */
     if (plando && !plando_apply_dialog(rom))
         return FALSE;

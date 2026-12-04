@@ -2,7 +2,7 @@
 // values used for "revert" buttons.
 
 import * as D from './data.js';
-import { clone, eq, base32Decode, base32Encode } from './util.js';
+import { clone, base32Decode, base32Encode } from './util.js';
 import { encodedMapSize } from './mapencode.js';
 import * as ST from './stairs.js';
 import * as NL from './npclogic.js';
@@ -99,6 +99,7 @@ export function init(vanillaPlando) {
   v.stairs = clone(ST.VANILLA_STAIRS);
   v.princess = princessPoint(TR.VANILLA_PRINCESS);
   v.treasures.search_guards = {};
+  v.treasures.search_gold = {};
   v.npcs = { vendors: {}, dragonlord: null, dialog: {} };
   v.shops.inns = { ...D.VANILLA_INNS };
   v.shops.keys = { ...D.VANILLA_KEYS };
@@ -171,6 +172,7 @@ export function complete(file) {
     const s = file.treasures.search || {};
     for (const k of Object.keys(D.SEARCH_SPOTS)) p.treasures.search[k] = s[k] || 'none';
     p.treasures.search_guards = clone(file.treasures.search_guards || {});
+    p.treasures.search_gold = clone(file.treasures.search_gold || {});
   }
   if (file.player) {
     const f = file.player;
@@ -275,6 +277,17 @@ function checkShape(f) {
       if (!D.GUARDED_SEARCH_SPOTS.includes(k) || !D.ZONE_ENEMY_KEYS.includes(v)) fail('the search spot guards are not valid.');
     }
   }
+  const sgold = f.treasures && f.treasures.search_gold;
+  if (sgold !== undefined) {
+    if (!sgold || typeof sgold !== 'object' || Array.isArray(sgold)) fail('the search spot gold amounts are not valid.');
+    const search = f.treasures.search || {};
+    for (const [k, g] of Object.entries(sgold)) {
+      if (!D.SEARCH_SPOTS[k]) fail(`"${k}" in the search spot gold amounts isn't a search spot.`);
+      if (search[k] !== 'gold') fail(`the ${D.SEARCH_SPOTS[k]} has a gold amount but doesn't hold gold.`);
+      const why = D.goldProblem(g);
+      if (why) fail(`the gold amount of the ${D.SEARCH_SPOTS[k]} is not valid: ${why}.`);
+    }
+  }
   const e = f.encounters;
   if (e && e.zones !== undefined && (!Array.isArray(e.zones) || e.zones.length !== D.ZONE_COUNT))
     fail('the monster zones are not valid.');
@@ -359,6 +372,7 @@ export function toFile() {
   for (const k of ['world', 'treasures', 'player', 'shops', 'enemies', 'fixed_encounters', 'encounters', 'music', 'town_entrances'])
     out[k] = p[k];
   if (!Object.keys(out.treasures.search_guards || {}).length) delete out.treasures.search_guards;
+  if (!Object.keys(out.treasures.search_gold || {}).length) delete out.treasures.search_gold;
   const values = {};
   for (const f of allFlagDefs()) {
     const k = flagValueNeeded(f);
@@ -513,6 +527,18 @@ export function validate() {
   for (const [k, g] of Object.entries(p.treasures.search_guards || {}))
     if (p.treasures.search[k] === 'none')
       errors.push(['treasure', `The ${D.SEARCH_SPOTS[k]} has a guard (${D.ENEMIES[g]}) but nothing to find. Only spots with an item can be guarded.`]);
+  for (const [k, g] of Object.entries(p.treasures.search_gold || {})) {
+    const why = p.treasures.search[k] !== 'gold' ? "it doesn't hold gold" : D.goldProblem(g);
+    if (why) errors.push(['treasure', `The gold amount of the ${D.SEARCH_SPOTS[k]} can't be used: ${why}.`]);
+  }
+  // the game remembers found search gold on the opened chest list, by position only
+  for (const [k, item] of Object.entries(p.treasures.search)) {
+    if (item !== 'gold') continue;
+    const s = k === 'overworld' ? (p.world && p.world.search_spot) || { x: 83, y: 113 } : TR.MAP_SEARCH_SPOTS[k];
+    const c = s && chests.find(o => o.x === s.x && o.y === s.y);
+    if (c) errors.push(['treasure', `The ${D.SEARCH_SPOTS[k]} holds gold and is at (${s.x}, ${s.y}), like the chest in ${D.MAP_LABELS[c.map]}. `
+      + 'The game remembers found gold by position only, so that chest would look already opened. Move one of them or put something else there.']);
+  }
   // items there should be one of
   const placed = chests.map(c => c.item).concat(Object.values(p.treasures.search));
   const inShops = Object.values(p.shops.weapon_shops).flat();
@@ -622,11 +648,6 @@ export function validate() {
     if (new Set(list).size !== list.length) errors.push(['shops', `${D.SHOPS[k]} lists an item twice.`]);
   }
   if (items > D.SHOP_TOTAL_ITEMS) errors.push(['shops', `The shops have ${items} items in total; the game has room for ${D.SHOP_TOTAL_ITEMS}.`]);
-  const shopKeys = Object.keys(p.shops.weapon_shops);
-  shopKeys.forEach((a, i) => shopKeys.slice(i + 1).forEach(b => {
-    const la = p.shops.weapon_shops[a], lb = p.shops.weapon_shops[b];
-    if (la.length && eq([...la].sort(), [...lb].sort())) warnings.push(['shops', `${D.SHOPS[a]} and ${D.SHOPS[b]} sell the same items.`]);
-  }));
 
   // flags
   for (const f of pendingFlags())
