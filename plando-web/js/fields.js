@@ -81,6 +81,26 @@ export function selField(path, map, { numeric, onchange, cls } = {}) {
   return wrap;
 }
 
+/**
+ * A button that randomizes something the way the randomizer does (see
+ * random.js), after asking. run() makes the change.
+ */
+export function randomButton(label, title, question, run) {
+  return el('button', {
+    type: 'button', class: 'small random', text: label, title,
+    onclick: () => {
+      if (question && !confirm(question)) return;
+      run();
+    },
+  });
+}
+
+/** A checkbox for an option of a random button, kept in store[key] */
+export function randomOption(store, key, label, title) {
+  return el('label', { class: 'random-opt', title },
+    el('input', { type: 'checkbox', checked: !!store[key], onchange: e => { store[key] = e.target.checked; } }), ' ' + label);
+}
+
 /** A button that reverts a whole section, with confirmation */
 export function revertButton(label, paths, after, { vanilla } = {}) {
   return el('button', {

@@ -232,6 +232,12 @@ function checkShape(f) {
       fail('the treasure chests are not valid.');
     if (!f.treasures.chests.every(c => c.guard === undefined || D.ZONE_ENEMY_KEYS.includes(c.guard)))
       fail('a chest has an unknown guard monster.');
+    for (const c of f.treasures.chests) {
+      if (c.gold === undefined) continue;
+      if (c.item !== 'gold') fail(`the chest in ${D.MAP_LABELS[c.map]} (${c.x}, ${c.y}) has a gold amount but holds ${D.ITEMS[c.item]}.`);
+      const why = D.goldProblem(c.gold);
+      if (why) fail(`the gold amount of the chest in ${D.MAP_LABELS[c.map]} (${c.x}, ${c.y}) is not valid: ${why}.`);
+    }
   }
   const sg = f.treasures && f.treasures.search_guards;
   if (sg !== undefined) {
@@ -428,6 +434,10 @@ export function validate() {
     if (coords[k]) errors.push(['treasure', `Chests in ${D.MAP_LABELS[coords[k]]} and ${D.MAP_LABELS[c.map]} both use coordinates (${k}). The game tracks opened chests by coordinates only.`]);
     coords[k] = c.map;
   }
+  for (const c of chests) {
+    const why = c.gold && (c.item !== 'gold' ? "it doesn't hold gold" : D.goldProblem(c.gold));
+    if (why) errors.push(['treasure', `The gold amount of the chest in ${D.MAP_LABELS[c.map]} (${c.x}, ${c.y}) can't be used: ${why}.`]);
+  }
   const guards = guardCount();
   if (guards > D.MAX_GUARDS) errors.push(['treasure', `There are ${guards} treasure guards; the maximum is ${D.MAX_GUARDS}.`]);
   // the randomizer's Treasure Guards flag never guards these
@@ -458,15 +468,18 @@ export function validate() {
     }
   }
   // Enemies may run (1 in 4 turns) when half the hero's strength is at least
-  // theirs. The Dragonlord running away breaks the game.
+  // theirs. The 1st form running away is harmless (talk to him again); the
+  // 2nd form running away breaks the game.
   if (getFlag(flagByName("Dragonlord Can't Run")) !== 1) {
     // the hero's name can lower big stats to 90% and add up to 3
     const heroStr = Math.max(total.str, Math.floor(total.str * 9 / 10) + 3);
-    for (const [k, form] of [['dragonlord_1', '1st'], ['dragonlord_2', '2nd']]) {
+    for (const [k, form, effect] of [
+      ['dragonlord_1', '1st', "This doesn't break the game (talk to him again to fight him again), but it's annoying"],
+      ['dragonlord_2', '2nd', 'This breaks the game']]) {
       const str = p.enemies[k].str;
       if (Math.floor(heroStr / 2) >= str)
-        warnings.push(['enemies', `The Dragonlord's ${form} form can run away from battle, which breaks the game: `
-          + `the hero's strength can reach ${heroStr} by level 30, at least twice his ${str}. `
+        warnings.push(['enemies', `The Dragonlord's ${form} form can run away from battle: `
+          + `the hero's strength can reach ${heroStr} by level 30, at least twice his ${str}. ${effect}. `
           + `Turn on "Dragonlord Can't Run" (Settings & Flags) or give him at least ${Math.floor(heroStr / 2) + 1} strength.`]);
     }
   }

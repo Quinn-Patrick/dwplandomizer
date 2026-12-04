@@ -471,13 +471,53 @@ static void parse_world(pctx *c, const json_value *world)
         get_point(c, v, "\"search_spot\"", &p->search_spot);
 }
 
+/**
+ * Parses a gold chest's "gold": {"min": .., "max": ..}. The game gives
+ * min + (a random number & (max - min)), so max - min + 1 must be a power of 2
+ * up to 256.
+ */
+static BOOL parse_gold(pctx *c, const json_value *v, int n, int item,
+        int *min, int *max)
+{
+    static const char *const keys[] = { "min", "max" };
+    char what[64];
+    int range;
+    BOOL ok;
+
+    snprintf(what, sizeof(what), "chest #%d \"gold\"", n);
+    if (!expect_type(c, v, JSON_OBJECT, what))
+        return FALSE;
+    check_keys(c, v, what, keys, 2);
+    snprintf(what, sizeof(what), "chest #%d gold \"min\"", n);
+    ok = get_int(c, json_get(v, "min"), what, 0, 65535, min);
+    snprintf(what, sizeof(what), "chest #%d gold \"max\"", n);
+    ok = get_int(c, json_get(v, "max"), what, 0, 65535, max) && ok;
+    if (!ok)
+        return FALSE;
+    if (item != GOLD) {
+        perr(c, v, "chest #%d has a gold amount but holds %s, not gold", n,
+                item_names[item]);
+        return FALSE;
+    }
+    range = *max - *min + 1;
+    if (range < 1 || range > 256 || (range & (range - 1))) {
+        perr(c, v, "chest #%d: the gold amount can't be %d-%d. The game adds a "
+                "random number to the minimum, so the number of possible "
+                "amounts (max - min + 1) must be 1, 2, 4, 8, 16, 32, 64, 128 "
+                "or 256", n, *min, *max);
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static void parse_treasures(pctx *c, const json_value *t)
 {
     static const char *const keys[] = { "chests", "search", "search_guards" };
-    static const char *const chest_keys[] = { "map", "x", "y", "item", "guard" };
+    static const char *const chest_keys[] = { "map", "x", "y", "item", "guard",
+            "gold" };
     dw_plando *p = c->p;
     const json_value *chests, *chest, *search, *v;
-    int guard, guards = 0;
+    int guard, guards = 0, gold_min, gold_max;
     dw_chest *dc;
     size_t i, j;
     int map, x, y, item;
@@ -500,7 +540,7 @@ static void parse_treasures(pctx *c, const json_value *t)
                 snprintf(what, sizeof(what), "chest #%d", (int)i + 1);
                 if (!expect_type(c, chest, JSON_OBJECT, what))
                     continue;
-                check_keys(c, chest, what, chest_keys, 5);
+                check_keys(c, chest, what, chest_keys, 6);
                 ok = get_name(c, json_get(chest, "map"), "chest map",
                         map_names, MAP_NAME_COUNT, &map);
                 ok = get_int(c, json_get(chest, "x"), "chest x", 0, 255, &x)
@@ -516,6 +556,10 @@ static void parse_treasures(pctx *c, const json_value *t)
                             &guard) && ok;
                     guards++;
                 }
+                gold_min = gold_max = PLANDO_UNSET;
+                if ((v = json_get(chest, "gold")))
+                    ok = parse_gold(c, v, (int)i + 1, item, &gold_min,
+                            &gold_max) && ok;
                 if (!ok)
                     continue;
                 if (item == 0) {
@@ -535,6 +579,8 @@ static void parse_treasures(pctx *c, const json_value *t)
                 dc->y = y;
                 dc->item = item;
                 p->chest_guard[p->chest_count - 1] = guard;
+                p->chest_gold[p->chest_count - 1][0] = gold_min;
+                p->chest_gold[p->chest_count - 1][1] = gold_max;
             }
         }
         /* The game tracks opened chests by their x/y coordinates only, so two
@@ -1376,8 +1422,10 @@ dw_plando *plando_parse(const char *text)
             p->enemy[i][j] = PLANDO_UNSET;
     for (i=0; i < 3; i++)
         p->spikes[i] = PLANDO_UNSET;
-    for (i=0; i < PLANDO_MAX_CHESTS; i++)
+    for (i=0; i < PLANDO_MAX_CHESTS; i++) {
         p->chest_guard[i] = PLANDO_UNSET;
+        p->chest_gold[i][0] = p->chest_gold[i][1] = PLANDO_UNSET;
+    }
     for (i=0; i < 2; i++)
         p->search_guard[i] = PLANDO_UNSET;
     for (i=0; i < 10; i++)
@@ -1581,6 +1629,82 @@ BOOL plando_apply_treasures(dw_rom *rom)
     }
     plando_place_chests(rom, p->chests, p->chest_count, p->search_items);
     return TRUE;
+}
+
+/* The gold chest code from rewrite_search_take_code() in chests.c: the
+ * amount is base + (random & mask), set up with immediate loads that
+ * chest_gold_amount() in dwr.c changes. */
+#define GOLD_CODE       0xe337  /* lda #mask ... bne $e365 (14 bytes) */
+#define GOLD_MASK       0xe338
+#define GOLD_BASE_LO    0xe33c
+#define GOLD_BASE_HI    0xe340
+#define GOLD_ADD        0xe365  /* adds the random part, gives the gold */
+#define MAX_GOLD_TIERS  (PLANDO_MAX_CHESTS + 1)
+
+/**
+ * Gives chests their own gold amounts. Chest item GOLD keeps the amount from
+ * the flags; GOLD + n uses entry n of a new table of amounts. Run after
+ * chest_gold_amount() and after anything that changes chest contents.
+ */
+void plando_apply_gold(dw_rom *rom)
+{
+    dw_plando *p = rom->plando;
+    uint16_t base[MAX_GOLD_TIERS];
+    uint8_t mask[MAX_GOLD_TIERS];
+    uint16_t code, table;
+    size_t i, n, tier, size;
+    int b, m;
+
+    n = 1;
+    base[0] = rom->content[GOLD_BASE_LO] | (rom->content[GOLD_BASE_HI] << 8);
+    mask[0] = rom->content[GOLD_MASK];
+    for (i=0; i < p->chest_count; i++) {
+        if (p->chest_gold[i][0] == PLANDO_UNSET)
+            continue;
+        if (rom->chests[i].item != GOLD)
+            continue;  /* e.g. a flag replaced it */
+        b = p->chest_gold[i][0];
+        m = p->chest_gold[i][1] - b;
+        for (tier=1; tier < n; tier++)
+            if (base[tier] == b && mask[tier] == m)
+                break;
+        if (tier == n) {
+            base[n] = b;
+            mask[n++] = m;
+        }
+        rom->chests[i].item = GOLD + tier;
+    }
+    if (n == 1)
+        return;
+
+    /* The table comes first, as (mask, base lo, base hi) for each amount, and
+     * the code after it. find_free_space() takes 0xff bytes as free, so the
+     * block has to end with code (not a table byte that may be 0xff), and
+     * interleaving keeps runs of 0xff in the table short. */
+    printf("Setting gold chest amounts...\n");
+    size = 3 * n + 27;
+    table = find_free_space(rom->content, 0xc422, size);
+    code = table + 3 * n;
+    for (i=0; i < n; i++) {
+        rom->content[table + 3*i] = mask[i];
+        rom->content[table + 3*i + 1] = base[i] & 0xff;
+        rom->content[table + 3*i + 2] = base[i] >> 8;
+    }
+    vpatch(rom, GOLD_CODE, 3, 0x4c, code & 0xff, code >> 8); /* jmp code */
+    vpatch(rom, code, 27,
+        0x38,                                   /* sec                      */
+        0xe9, GOLD,                             /* sbc #GOLD  ; the tier    */
+        0x85, 0x3e,                             /* sta $3e                  */
+        0x0a,                                   /* asl a                    */
+        0x65, 0x3e,                             /* adc $3e    ; tier * 3    */
+        0xaa,                                   /* tax                      */
+        0xbd, table & 0xff, table >> 8,         /* lda mask,x               */
+        0x85, 0x3e,                             /* sta $3e                  */
+        0xbd, (table + 1) & 0xff, (table + 1) >> 8,     /* lda base_lo,x    */
+        0x85, 0x00,                             /* sta $00                  */
+        0xbd, (table + 2) & 0xff, (table + 2) >> 8,     /* lda base_hi,x    */
+        0x85, 0x01,                             /* sta $01                  */
+        0x4c, GOLD_ADD & 0xff, GOLD_ADD >> 8);  /* jmp $e365                */
 }
 
 BOOL plando_apply_world(dw_rom *rom)
@@ -2015,7 +2139,14 @@ void plando_apply_enemies(dw_rom *rom)
 
         f = p->enemy[i];
         if (f[PE_HP] != PLANDO_UNSET)   e->hp = f[PE_HP];
-        if (f[PE_STR] != PLANDO_UNSET)  e->str = f[PE_STR];
+        if (f[PE_STR] != PLANDO_UNSET) {
+            e->str = f[PE_STR];
+            /* Repel keeps away enemies weaker than this. It matches the
+             * strength in the original game, and the randomizer keeps it
+             * that way when it changes enemy stats. */
+            if (i <= RED_DRAGON)
+                rom->repel_table[i] = e->str;
+        }
         if (f[PE_AGI] != PLANDO_UNSET)  e->agi = f[PE_AGI];
         if (f[PE_XP] != PLANDO_UNSET)   e->xp = f[PE_XP];
         if (f[PE_GOLD] != PLANDO_UNSET) e->gold = f[PE_GOLD];

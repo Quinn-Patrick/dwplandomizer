@@ -1,11 +1,20 @@
 // Enemies tab: stats, resistances, spells and rewards for every enemy.
 
 import * as D from './data.js';
-import { state } from './model.js';
+import { state, changed } from './model.js';
 import { el } from './util.js';
-import { numField, selField, revertButton } from './fields.js';
+import { numField, selField, revertButton, randomButton, randomOption } from './fields.js';
+import * as R from './random.js';
 
 let root;
+// options for the Random buttons
+const opts = { consistent: false, drops: true };
+
+function redo(fn, what = 'enemies') {
+  fn();
+  changed(what);
+  render(root);
+}
 const chanceOpts = Object.fromEntries(D.SPELL_CHANCES.map(c => [c, c + '%']));
 
 export function render(container) {
@@ -37,5 +46,21 @@ export function render(container) {
       revertButton('Randomizer XP & gold for all', [...all('xp'), ...all('gold')], () => render(root)),
       revertButton('Original game HP for all', all('hp'), () => render(root), { vanilla: true }),
       revertButton('Randomizer HP for all', all('hp'), () => render(root))),
+    el('div', { class: 'buttons' },
+      randomButton('Random stats', "Random HP, strength, agility, resistances and dodge for every enemy, as the randomizer's Random Enemy Stats flag makes them. "
+        + "Like the randomizer, this also puts weaker enemies in zones 0-2 (one of them made easy to beat), stronger ones in Charlock's zones 16-18 "
+        + 'and in the fixed encounters, and gives the Dragonlord random stats and spells.',
+        "Replace every enemy's stats with random ones? This also changes monster zones 0-2 and 16-18 and the fixed encounters (Encounters tab).",
+        () => redo(() => {
+          const ranks = R.randomEnemyStats(state.plando, { consistent: opts.consistent });
+          if (opts.drops) R.randomDrops(state.plando, { consistent: opts.consistent, ranks });
+        })),
+      randomOption(opts, 'consistent', 'Consistent stats', "The randomizer's Consistent Stats option: an enemy's strength and agility are close to its HP"),
+      randomOption(opts, 'drops', 'with XP & gold to match', "Also random XP and gold that follow how strong each enemy is (the randomizer's Random Enemy Drops with Random Enemy Stats)"),
+      randomButton('Random XP & gold', "Random XP and gold for every enemy, as the randomizer's Random Enemy Drops flag makes them (bigger for enemies later in the game's list)",
+        "Replace every enemy's XP and gold with random ones?", () => redo(() => R.randomDrops(state.plando, { consistent: false }))),
+      randomButton('Random spells', "Random spells for every enemy except the Dragonlord, as the randomizer's Randomize Attack Patterns flag makes them "
+        + '(no 75% Sleep or 75% strong fire breath; enemies with spells get a random Stopspell resistance)',
+        "Replace every enemy's spells with random ones?", () => redo(() => R.randomPatterns(state.plando)))),
     el('div', { class: 'table-scroll' }, el('table', { class: 'grid-table enemies' }, head, ...rows)));
 }

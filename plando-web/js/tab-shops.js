@@ -3,7 +3,8 @@
 import * as D from './data.js';
 import { state, changed } from './model.js';
 import { el, options, eq, clone } from './util.js';
-import { numField, revertButton } from './fields.js';
+import { numField, revertButton, randomButton } from './fields.js';
+import * as R from './random.js';
 
 let root;
 
@@ -39,10 +40,14 @@ export function render(container) {
   container.replaceChildren(
     el('p', { class: 'hint', text: `Each shop sells 1 to ${D.SHOP_MAX_ITEMS} different items, listed in the order shown. The game has room for ${D.SHOP_TOTAL_ITEMS} items across all the shops.` }),
     el('div', { class: total > D.SHOP_TOTAL_ITEMS ? 'count bad' : 'count', text: `${total} / ${D.SHOP_TOTAL_ITEMS} shop items used` }),
-    el('div', { class: 'buttons' }, revertButton('Revert all shops', [['shops', 'weapon_shops']], () => render(root))),
+    el('div', { class: 'buttons' }, revertButton('Revert all shops', [['shops', 'weapon_shops']], () => render(root)),
+      randomButton('Random shops', "Random items in every shop, as the randomizer's Randomize Weapon Shops flag picks them: 5 different items in each shop and 6 in one of them",
+        'Replace the items in every shop with random ones?', () => { R.randomShops(state.plando); changed('shops'); render(root); })),
     el('div', { class: 'shops' }, ...Object.keys(D.SHOPS).map(shopEditor)),
     el('h3', { text: 'Prices' }),
-    el('div', { class: 'buttons' }, revertButton('Revert all prices', [['shops', 'prices']], () => render(root))),
+    el('div', { class: 'buttons' }, revertButton('Revert all prices', [['shops', 'prices']], () => render(root)),
+      randomButton('Random prices', "Random prices for all equipment, as the randomizer's Random Weapon Prices flag makes them",
+        'Replace every price with a random one?', () => { R.randomPrices(state.plando); changed('shops'); render(root); })),
     el('table', { class: 'grid-table' },
       el('tr', {}, el('th', { text: 'Equipment' }), el('th', { text: 'Price (G)' })),
       ...Object.entries(D.EQUIPMENT).map(([k, label]) => el('tr', {},

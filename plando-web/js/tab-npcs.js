@@ -6,6 +6,8 @@ import { el, options } from './util.js';
 import * as NL from './npclogic.js';
 import { checkText } from './text.js';
 import { TOWN_COLORS } from './tab-stairs.js';
+import { randomButton } from './fields.js';
+import * as R from './random.js';
 
 const TILE = 12;
 let root, selected = null;
@@ -237,6 +239,18 @@ export function render(container) {
             changed('npcs');
             render(root);
           } }),
+        randomButton('Random vendors', "Shuffle which NPC runs each vendor, as the randomizer's Shuffle Vendors flag does",
+          'Shuffle every vendor to a random NPC?',
+          () => { R.randomVendors(state.plando); changed('npcs'); render(root); }),
+        randomButton('Random Dragonlord', "Disguise the Dragonlord as a random NPC, as the randomizer's Disguised Dragonlord flag does "
+          + '(any NPC it can choose, including the real Dragonlord in Charlock)',
+          'Disguise the Dragonlord as a random NPC?',
+          () => {
+            const r = R.randomDragonlord(state.plando, npcFlags());
+            selected = r.id;
+            changed('npcs');
+            render(root);
+          }),
         el('span', { class: 'muted', text: nChanged ? ` ${nChanged} change${nChanged > 1 ? 's' : ''}` : '' }))),
     el('p', {}, el('b', { text: 'The Dragonlord: ' }),
       dl && dl.key !== NL.VANILLA_DRAGONLORD ? `disguised as ${NL.npcLabel(dl)}` : 'in Charlock (as in the original game)'),

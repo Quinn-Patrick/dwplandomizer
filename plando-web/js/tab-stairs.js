@@ -1,8 +1,10 @@
 // Stairs tab: with Stair Shuffle, choose where each dungeon staircase leads.
 
 import * as D from './data.js';
-import { state, changed, setFlag, flagByName, stairShuffle, shortCharlock, stairAnalysis } from './model.js';
+import { state, changed, setFlag, flagByName, stairShuffle, shortCharlock, stairAnalysis, princess as heldPrincess } from './model.js';
 import { el, eq } from './util.js';
+import { randomButton } from './fields.js';
+import * as R from './random.js';
 import * as ST from './stairs.js';
 
 const TILE = 16;
@@ -242,6 +244,17 @@ export function render(container) {
           changed('stairs');
           render(root);
         } }),
+      randomButton('Random stairs', "Connect the staircases at random, as the randomizer's Stair Shuffle does: it tries until every chest and the princess "
+        + "can be reached and the Dragonlord can be reached from Charlock's entrance (and, without Short Charlock, from nowhere else)",
+        'Connect every staircase at random?',
+        () => {
+          const pairs = R.randomStairs(state.plando, { short, princess: heldPrincess(), vanillaChests: state.vanilla.treasures.chests });
+          if (!pairs) { alert("No working set of stairs turned up for these chests. Try moving chests the stairs can't reach to other places."); return; }
+          state.plando.stairs = pairs;
+          selected = null;
+          changed('stairs');
+          render(root);
+        }),
       el('span', { class: 'muted', text: isVanilla ? 'All staircases lead where they do in the original game.'
         : `${changedCount} of ${pairs.length * 2} staircases lead somewhere new.` })),
     problems,

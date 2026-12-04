@@ -1,9 +1,10 @@
 // Encounters tab: the 20 monster zones and where each one is used.
 
 import * as D from './data.js';
-import { state } from './model.js';
+import { state, changed } from './model.js';
 import { el } from './util.js';
-import { numField, selField, revertButton } from './fields.js';
+import { numField, selField, revertButton, randomButton } from './fields.js';
+import * as R from './random.js';
 
 let root;
 const enemyOpts = Object.fromEntries(D.ZONE_ENEMY_KEYS.map(k => [k, D.ENEMIES[k]]));
@@ -42,7 +43,15 @@ export function render(container) {
 
   container.replaceChildren(
     el('p', { class: 'hint', text: 'The game has 20 monster zones of 5 enemies each (repeat an enemy to make it more common). Every overworld area and dungeon floor uses one of these zones, so places using the same zone share its enemies. † The overworld can only use zones 0-15. The Silver Harp summons one of the 5 enemies of zone 1 or the first 3 of zone 2. Towns, shrines, Tantegel\'s basement and Erdrick\'s Cave have no random encounters.' }),
-    el('div', { class: 'buttons' }, revertButton('Revert all encounters', [['encounters'], ['fixed_encounters']], () => render(root))),
+    el('div', { class: 'buttons' }, revertButton('Revert all encounters', [['encounters'], ['fixed_encounters']], () => render(root)),
+      randomButton('Random zones', "Random enemies in every zone, as the randomizer's Randomize Zones flag picks them: "
+        + "zone 0 from Slime to Scorpion, zones 1-2 from Slime to Wolf, Charlock's zones 16-18 from its strong enemies, the rest from any enemy",
+        'Replace the enemies in every zone with random ones?',
+        () => { R.randomZones(state.plando); changed('encounters'); render(root); }),
+      randomButton('Random overworld zones', 'Random zones (3-15) for every overworld area, as the randomizer always does, with zone 0 '
+        + 'around Tantegel Castle, zone 1 to its left and right and zone 2 above and below it',
+        'Replace the zone of every overworld area with a random one?',
+        () => { R.randomZoneLayout(state.plando); changed('encounters'); render(root); })),
     el('h3', { text: 'Zones' }),
     el('div', { class: 'table-scroll' }, el('table', { class: 'grid-table' },
       el('tr', {}, el('th', { text: 'Zone' }), ...[1, 2, 3, 4, 5].map(i => el('th', { text: `Enemy ${i}` })), el('th', { text: 'Used by' })),

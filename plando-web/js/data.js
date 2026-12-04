@@ -100,6 +100,21 @@ export const CHEST_SPOTS = [
   ['charlock_throne_room', 22, 26],
 ];
 export const MAX_CHESTS = 31;
+// The original game's gold chests: min-max gold. The randomizer gives them
+// all the amount from the "Gold Chest Contents" flag.
+export const VANILLA_GOLD = {
+  'tantegel:1,13': [6, 13], 'tantegel:1,15': [6, 13], 'tantegel:2,14': [6, 13], 'tantegel:3,15': [6, 13],
+  'tantegel_throne_room:4,4': [120, 120], 'garinham:8,5': [10, 17], 'charlock_throne_room:11,12': [500, 755],
+  'garins_grave_1:12,0': [5, 20], 'garins_grave_1:13,0': [6, 13], 'mountain_cave_2:10,9': [10, 17],
+};
+/** Why a chest's gold amount can't be used, or null */
+export function goldProblem(g) {
+  const ok = v => Number.isInteger(v) && v >= 0 && v <= 65535;
+  if (!g || typeof g !== 'object' || !ok(g.min) || !ok(g.max)) return 'the amounts must be whole numbers from 0 to 65535';
+  const n = g.max - g.min + 1;
+  if (n < 1 || n > 256 || (n & (n - 1))) return 'the game adds a random number to the minimum, so the number of possible amounts (max - min + 1) must be 1, 2, 4, 8, 16, 32, 64, 128 or 256';
+  return null;
+}
 
 export const ITEMS = {
   erdricks_armor: "Erdrick's Armor", herb: 'Herb', magic_key: 'Magic Key', torch: 'Torch',
@@ -212,7 +227,7 @@ export const FLAG_GROUPS = [
     { name: 'Permanent Repel', byte: 4, shift: 4, desc: 'REPEL will always be active.' },
     { name: 'Permanent Torch', byte: 4, shift: 2, desc: 'At least a 3x3 area will always be lit in dungeons.' },
     { name: 'Alternate Running Algorithm', byte: 4, shift: 0, desc: 'The run blocking multiplier will depend on where you are.' },
-    { name: "Dragonlord Can't Run", byte: 12, shift: 0, desc: "Neither of the Dragonlord's forms can run away from battle (that breaks the game). Plando only; on by default." },
+    { name: "Dragonlord Can't Run", byte: 12, shift: 0, desc: "Neither of the Dragonlord's forms can run away from battle (his 2nd form running away breaks the game; his 1st form running is just annoying). Plando only; on by default." },
     { name: 'Scared Metal Slimes', byte: 6, shift: 4, desc: 'Metal Slimes will always have a chance to run.' },
     { name: 'Scaled Metal Slime XP', byte: 6, shift: 2, desc: 'Metal Slime XP will depend on your current level (also caps it at 255).' },
     { name: 'Stair Shuffle', byte: 2, shift: 2, desc: 'Choose where each dungeon staircase leads, on the Stairs tab.' },

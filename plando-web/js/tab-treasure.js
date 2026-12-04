@@ -3,11 +3,13 @@
 // click one of the princess's possible spots to hold her there.
 
 import * as D from './data.js';
-import { state, changed, guardCount, setFlag, flagByName, randomPrincess, stairShuffle,
-  stairAnalysis, princess as heldPrincess } from './model.js';
+import { state, changed, guardCount, setFlag, getFlag, flagByName, randomPrincess, stairShuffle,
+  stairAnalysis, princess as heldPrincess, shortCharlock } from './model.js';
 import { el, options } from './util.js';
-import { selField, revertButton } from './fields.js';
+import { selField, revertButton, randomButton, randomOption } from './fields.js';
 import * as TR from './treasure.js';
+import * as ST from './stairs.js';
+import * as R from './random.js';
 import { drawTile, badge, outline } from './tab-stairs.js';
 
 const TILE = 16;
@@ -37,9 +39,66 @@ function setItem(m, x, y, item) {
   const list = chests();
   const i = find(list, m, x, y);
   if (!item) { if (i >= 0) list.splice(i, 1); }   // its guard goes with it
-  else if (i >= 0) list[i].item = item;
-  else list.push({ map: m, x, y, item });
+  else if (i >= 0) {
+    list[i].item = item;
+    if (item !== 'gold') delete list[i].gold;
+  } else list.push({ map: m, x, y, item });
   changed('treasures');
+}
+
+/* ---- gold amounts ---- */
+
+const goldFlag = () => flagByName('Gold Chest Contents');
+const flagGoldText = () => goldFlag().options[getFlag(goldFlag())] || '?';
+const goldText = g => (g.min === g.max ? `${g.min} G` : `${g.min}-${g.max} G`);
+/** A chest's gold amount, for showing */
+const goldLabel = c => (c.gold ? goldText(c.gold) : `${flagGoldText()} (Gold Chest Contents)`);
+const vanillaGold = (m, x, y) => {
+  const v = D.VANILLA_GOLD[`${m}:${x},${y}`];
+  return v ? { min: v[0], max: v[1] } : null;
+};
+const sameGold = (a, b) => (!a && !b) || (a && b && a.min === b.min && a.max === b.max);
+const randomOpts = { contents: true, locations: false, guards: false, unguardedSearch: false, oneGold: true };
+
+function setGold(c, g) {
+  if (g) c.gold = { min: g.min, max: g.max };
+  else delete c.gold;
+  changed('treasures');
+  render(root);
+}
+
+/** The amount of gold in a gold chest: the flag's, or its own */
+function goldEditor(c) {
+  const custom = !!c.gold;
+  const van = vanillaGold(c.map, c.x, c.y);
+  const mode = el('select', {}, options({ flag: `As Gold Chest Contents says (${flagGoldText()})`, custom: 'Its own amount' }, custom ? 'custom' : 'flag'));
+  mode.addEventListener('change', () => setGold(c, mode.value === 'custom' ? (van || { min: 500, max: 755 }) : null));
+  const rows = [el('div', { class: 'npc-row' }, el('label', {}, 'Gold: ', mode))];
+  if (custom) {
+    const g = c.gold;
+    const min = el('input', { type: 'number', min: 0, max: 65535, value: g.min, style: { width: '6em' } });
+    // the game adds a random number from 0 to 2^n - 1
+    const maxOpts = {};
+    for (let n = 1; n <= 256 && g.min + n - 1 <= 65535; n *= 2)
+      maxOpts[g.min + n - 1] = n === 1 ? `${g.min} (always)` : `${g.min + n - 1} (${n} amounts)`;
+    const max = el('select', {}, options(maxOpts, g.max));
+    min.addEventListener('change', () => {
+      const v = Number(min.value);
+      if (!Number.isInteger(v) || v < 0 || v > 65535) { min.value = g.min; return; }
+      let n = g.max - g.min + 1;
+      while (v + n - 1 > 65535) n /= 2;
+      setGold(c, { min: v, max: v + n - 1 });
+    });
+    max.addEventListener('change', () => setGold(c, { min: g.min, max: Number(max.value) }));
+    rows.push(el('div', { class: 'npc-row' }, el('label', {}, 'From ', min), el('label', {}, ' to ', max)));
+  }
+  rows.push(el('div', { class: 'buttons' },
+    van ? el('button', { type: 'button', class: 'small', text: `Original game (${goldText(van)})`, disabled: sameGold(c.gold, van),
+      title: 'The amount this chest has in the original game', onclick: () => setGold(c, van) }) : null,
+    randomButton('Random', "A random amount, as the Gold Chest Contents flag's Random option picks it (from 1 to 2000 gold, with a random spread)",
+      null, () => setGold(c, R.randomGold()))));
+  rows.push(el('p', { class: 'hint', text: 'The game gives the minimum plus a random number, so the number of possible amounts is a power of 2 (up to 256).' }));
+  return rows;
 }
 
 function setChestGuard(m, x, y, guard) {
@@ -208,9 +267,10 @@ function mapCard(m, ctx) {
     let tip = `${D.MAP_LABELS[m]} (${x}, ${y})`;
     if (h && h.kind === 'chest') {
       const c = at(chests(), m, x, y);
-      tip += c ? `: chest with ${D.ITEMS[c.item]}${c.guard ? `, guarded by a ${D.ENEMIES[c.guard]}` : ''}` : ': no chest';
+      tip += c ? `: chest with ${D.ITEMS[c.item]}${c.item === 'gold' ? ` (${goldLabel(c)})` : ''}${c.guard ? `, guarded by a ${D.ENEMIES[c.guard]}` : ''}` : ': no chest';
       const def = itemAt(state.defaults.treasures.chests, m, x, y);
-      if (def) tip += `\nOriginal game: ${D.ITEMS[def]}`;
+      const van = vanillaGold(m, x, y);
+      if (def) tip += `\nOriginal game: ${D.ITEMS[def]}${def === 'gold' && van ? ` (${goldText(van)})` : ''}`;
     } else if (h && h.kind === 'search') {
       const item = state.plando.treasures.search[h.key];
       tip += `: search spot, ${item === 'none' ? 'nothing' : D.ITEMS[item]}`;
@@ -257,15 +317,17 @@ function chestPanel(ctx) {
   return [
     el('h3', { text: `${D.MAP_LABELS[m]} (${x}, ${y})` }),
     el('div', { class: 'npc-row' }, el('label', {}, 'Item: ', sel),
-      el('button', { type: 'button', class: 'revert' + (cur === def && !guard ? ' hidden' : ''), text: '↺',
-        title: `Revert to: ${def ? D.ITEMS[def] : 'no chest'}, no guard`,
+      el('button', { type: 'button', class: 'revert' + (cur === def && !guard && !(c && c.gold) ? ' hidden' : ''), text: '↺',
+        title: `Revert to: ${def ? D.ITEMS[def] : 'no chest'}, no guard${def === 'gold' ? ', the Gold Chest Contents amount' : ''}`,
         onclick: () => {
+          if (c) delete c.gold;
           if (guard) setChestGuard(m, x, y, '');
           setItem(m, x, y, def);
           render(root);
         } })),
+    ...(cur === 'gold' ? goldEditor(c) : []),
     el('div', { class: 'npc-row' }, el('label', {}, 'Guard: ', guardSelect(guard, !!cur, v => setChestGuard(m, x, y, v)))),
-    el('p', { class: 'hint', text: def ? `The original game has a chest with ${D.ITEMS[def]} here.` : 'The original game has no chest here.' }),
+    el('p', { class: 'hint', text: def ? `The original game has a chest with ${D.ITEMS[def]}${def === 'gold' && vanillaGold(m, x, y) ? ` (${goldText(vanillaGold(m, x, y))})` : ''} here.` : 'The original game has no chest here.' }),
     conflict.length ? el('p', { class: 'bad', text: `${D.MAP_LABELS[conflict[0]]} also has a chest at (${x}, ${y}). The game remembers opened chests by their coordinates only, so only one of them can be used.` }) : null,
     cur && unreachable(ctx, m, x, y) ? el('p', { class: 'bad', text: "This chest can't be reached with the current stairs (Stairs tab)." }) : null,
   ];
@@ -319,13 +381,38 @@ function chestList() {
       el('td', {}, el('button', { type: 'button', class: 'link' + (isSel('chest', c) ? ' active' : ''),
         text: `${D.MAP_LABELS[c.map]} (${c.x}, ${c.y})`,
         onclick: () => { selected = { kind: 'chest', map: c.map, x: c.x, y: c.y }; render(root); } })),
-      el('td', { text: D.ITEMS[c.item] }),
+      el('td', { text: D.ITEMS[c.item] + (c.item === 'gold' ? ` (${c.gold ? goldText(c.gold) : flagGoldText()})` : '') }),
       el('td', { class: 'muted', text: c.guard ? `guarded by a ${D.ENEMIES[c.guard]}` : '' })));
   return el('table', { class: 'grid-table stair-pairs' },
     el('tr', {}, el('th', { text: 'Chest' }), el('th', { text: 'Item' }), el('th', { text: 'Guard' })), ...rows);
 }
 
 /* ---- the tab ---- */
+
+/** "Random treasure", with the options ticked next to it */
+function randomTreasure() {
+  const isOn = name => getFlag(flagByName(name)) === 1;
+  const charlockMaps = ST.GROUPS.find(([name]) => name === 'Charlock')[1];
+  R.randomTreasure(state.plando, state.vanilla.treasures.chests, {
+    contents: randomOpts.contents,
+    locations: randomOpts.locations,
+    vanillaSearch: state.vanilla.treasures.search,
+    flags: { necklace: isOn('Enable Death Necklace'), noNumbers: isOn('No Numbers'),
+      cursedPrincess: isOn('Cursed Princess'), threesCompany: isOn("Three's Company") },
+    // which chests can be reached from Charlock's entrance (with these stairs)
+    inCharlock: list => {
+      if (!stairShuffle()) return list.map(c => charlockMaps.includes(c.map));
+      const p = { ...state.plando, treasures: { ...state.plando.treasures, chests: list } };
+      const a = ST.analyze(p, { short: shortCharlock(), open: false, vanillaChests: state.vanilla.treasures.chests, princess: heldPrincess() });
+      const fromCharlock = a.byEntrance.find(b => b.entrance.name === 'Charlock').reached;
+      return list.map(c => fromCharlock.has(`${c.map}:${c.x},${c.y}`));
+    },
+  });
+  if (randomOpts.guards) R.randomGuards(state.plando, randomOpts);
+  selected = null;
+  changed('treasures');
+  render(root);
+}
 
 function princessBar(ctx) {
   const flag = flagByName('Random Princess Location');
@@ -339,6 +426,9 @@ function princessBar(ctx) {
     el('button', { type: 'button', class: 'small', text: 'Original location', disabled: !moved,
       title: `Hold her in ${TR.princessLabel(v)}, as in the original game`,
       onclick: () => { setPrincess(v); render(root); } }),
+    ' ',
+    Object.assign(randomButton('Random location', 'One of the places Random Princess Location can put her, picked at random', null,
+      () => { setPrincess(R.randomPrincessSpot()); render(root); }), { disabled: !ctx.random }),
     el('p', { class: 'hint', text: ctx.random
       ? 'Click one of the dashed pink circles to hold her there instead. These are the places Random Princess Location can put her; '
         + 'each comes with its own door, and her guard (GD, the Green Dragon\'s fixed encounter) moves with her.'
@@ -373,7 +463,45 @@ export function render(container) {
         } }),
         el('button', { type: 'button', class: 'small' + (isSel('search', { key: 'overworld' }) ? ' active' : ''),
           text: 'Overworld search spot…', title: 'The item found by searching on the overworld',
-          onclick: () => { selected = { kind: 'search', key: 'overworld' }; render(root); } }))),
+          onclick: () => { selected = { kind: 'search', key: 'overworld' }; render(root); } }),
+        el('button', { type: 'button', class: 'small', text: 'Original gold amounts',
+          title: "Give the chests that hold gold in the original game the original game's amounts (5-20, 6-13, 10-17, 120 or 500-755 gold)",
+          onclick: () => {
+            if (!confirm("Give the chests that hold gold in the original game the original game's amounts?")) return;
+            for (const c of chests()) {
+              const v = c.item === 'gold' && vanillaGold(c.map, c.x, c.y);
+              if (v) c.gold = v;
+            }
+            changed('treasures');
+            render(root);
+          } })),
+      el('div', { class: 'buttons' },
+        randomButton('Random treasure', 'Random treasure the way the randomizer makes it, starting from the original game\'s chests: '
+          + 'Shuffle Chests & Search Items shuffles what is in them and on the search spots (not the throne room\'s Magic Key or the Staff of Rain), '
+          + 'Random Chest Locations moves them (not the ones in the throne room or the Northern Shrine), and quest items are kept out of Charlock. '
+          + 'The Death Necklace, No Numbers, Cursed Princess and Three\'s Company flags count as they do in the randomizer.',
+          'Replace all chests, search spot items, guards and gold amounts with random ones?', () => randomTreasure()),
+        randomOption(randomOpts, 'contents', 'shuffle items', 'Shuffle Chests & Search Items'),
+        randomOption(randomOpts, 'locations', 'random chest locations', 'Random Chest Locations'),
+        randomOption(randomOpts, 'guards', 'treasure guards', 'Treasure Guards (as with Random guards)'),
+        randomButton('Random guards', "Guards for the chests and search spots that hold Erdrick's Sword, Erdrick's Armor, Erdrick's Token, "
+          + "the Silver Harp or the Stones of Sunlight (up to 5, never in the throne room), as the randomizer's Treasure Guards flag picks them: "
+          + 'a random monster from Wyvern to Wizard, but not a Golem',
+          'Replace all treasure guards with random ones?', () => {
+            const n = R.randomGuards(state.plando, randomOpts);
+            changed('treasures');
+            render(root);
+            if (!n) alert('None of the chests or search spots hold the items the randomizer guards.');
+          }),
+        randomOption(randomOpts, 'unguardedSearch', 'not the overworld search spot', "The randomizer's Unguarded Overworld Search Spot option"),
+        randomButton('Random gold amounts', "Random gold amounts, as the Gold Chest Contents flag's Random option picks them",
+          'Give the gold chests random amounts?', () => {
+            const one = R.randomGold();
+            for (const c of chests()) if (c.item === 'gold') c.gold = randomOpts.oneGold ? { ...one } : R.randomGold();
+            changed('treasures');
+            render(root);
+          }),
+        randomOption(randomOpts, 'oneGold', 'the same for every chest', 'One amount for all gold chests, like the flag; otherwise each chest gets its own'))),
     summary(),
     princessBar(ctx),
     ...(ctx.analysis ? [el('p', { class: 'hint', text: "With Stair Shuffle, places that can't be reached with the current stairs are darkened." })] : []),

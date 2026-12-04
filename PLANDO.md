@@ -21,9 +21,34 @@ don't match any randomizer seed's map. Its "Monster zones" tool paints the
 overworld's monster zones and edits the monsters in each zone.
 
 The Treasure tab shows every map with chest locations. Click a chest location
-or search spot to choose its item and guard. With Random Princess Location
-on, the places the princess can be held are shown on the same maps; click one
-to hold her there.
+or search spot to choose its item and guard (and, for gold, the amount). With
+Random Princess Location on, the places the princess can be held are shown on
+the same maps; click one to hold her there.
+
+**Random buttons.** Most tabs have buttons (with dashed purple borders) that
+randomize part of the plando the way the randomizer does, using the
+randomizer's own rules and numbers. Each click gives a different result, and
+like the random maps they don't match any randomizer seed:
+
+* Treasure: chest contents and search spots (Shuffle Chests & Search Items),
+  chest locations (Random Chest Locations), treasure guards, gold amounts and
+  the princess's location. Quest items are kept out of Charlock (with Stair
+  Shuffle, out of anything reached from Charlock's entrance).
+* Stairs: Stair Shuffle, retried until everything can be reached.
+* Hero: growth, spell levels (optionally Heal/Hurt before Healmore/Hurtmore),
+  spell MP costs, and XP requirements at the Normal, Fast or Very Fast speed.
+* Shops: weapon shop items and equipment prices.
+* Enemies: stats (Random Enemy Stats, optionally Consistent Stats; like the
+  randomizer, this also changes monster zones 0-2 and 16-18 and the fixed
+  encounters), XP and gold (Random Enemy Drops) and spells (Randomize Attack
+  Patterns).
+* Encounters: the monsters in each zone (Randomize Zones) and the overworld's
+  zone layout.
+* NPCs: Shuffle Vendors and Disguised Dragonlord.
+
+The randomizer's options that change how these work (Death Necklace, No
+Numbers, Cursed Princess, Three's Company, Permanent Repel, Build Options)
+are taken from the flags as they are set when the button is clicked.
 
 Players can also upload a plando file someone else made and generate a ROM
 from it without seeing what is in it. Editing an uploaded file is behind a
@@ -329,7 +354,18 @@ Locations marked * have a chest in the original game.
 | `charlock_cave_6` | (9, 0) |
 | `charlock_throne_room` | (5, 2), (6, 12), (8, 12), (11, 11)\*, (11, 12)\*, (11, 13)\*, (12, 11), (12, 12)\*, (12, 13)\*, (13, 11), (13, 12), (13, 13)\*, (22, 26) |
 
-The amount of gold in gold chests is set by the "Chest Gold Amount" flag.
+**Gold amounts.** A gold chest gets the amount from the "Gold Chest Contents"
+flag, like in the randomizer, unless it has its own `gold`:
+
+```json
+{"map": "tantegel", "x": 1, "y": 13, "item": "gold", "gold": {"min": 6, "max": 13}}
+```
+
+The game gives `min` plus a random number from 0 to `max - min`, using one
+random byte, so the number of possible amounts (`max - min + 1`) must be 1, 2,
+4, 8, 16, 32, 64, 128 or 256. Amounts go up to 65535. The original game's
+amounts were 5-20, 6-13, 10-17, 120 and 500-755 (the web app has a button to
+use them). The search spots always use the flag's amount.
 
 ### `player`
 
@@ -638,7 +674,9 @@ Radiant, Max Keys, Level 1 Repel, Normalized XP/Gold,
 Max Herbs, Random Spell Costs, Random Town Entrances.
 
 **Dragonlord Can't Run** (byte 12, `0x01`; plando only, on by default): neither
-of the Dragonlord's forms can run away from battle, which breaks the game.
+of the Dragonlord's forms can run away from battle. His 2nd form running away
+breaks the game; his 1st form running away doesn't (talk to him to fight him
+again), but it's annoying.
 Enemies run (1 time in 4) when half the hero's strength is at least their
 strength, so this only matters if the Dragonlord's strength is lowered. With it
 off, the web app warns when the hero's strength at level 30 is high enough.
@@ -659,6 +697,9 @@ A few of these affect plando data the same way they do in the randomizer:
   of Sunlight, Erdrick's Token) from chests and search spots and makes the
   `rainbow_bridge` tile a bridge.
 * **Scaled Metal Slime XP** caps the metal slime's XP at 255.
+* **Repel** keeps away enemies whose strength is low enough. Its table follows
+  the plando's enemy strengths, as it does with the randomizer's Random Enemy
+  Stats.
 * **Cursed Princess** and **Three's Company** need cursed belts / Gwaelin's
   Love to be placed by the plando file.
 
@@ -672,6 +713,10 @@ A few of these affect plando data the same way they do in the randomizer:
   `if (plando) ... else ...` branch. Bringing a random flag back into plando
   mode means letting its randomization step run (after or instead of the
   plando step) and removing it from `plando_sanitize_flags()`.
+* `plando-web/js/random.js` holds the web app's Random buttons: JavaScript
+  ports of the randomizer's randomization steps (`randomize_growth()`,
+  `shuffle_chests()`, `chaos_enemy_stats()`, ...), with the curve factors from
+  `common/polyfit.c`. Keep them in step with the C code.
 * The web app is plain JavaScript modules with no build step (other than
   compiling the C code). `plando-web/js/data.js` mirrors the name tables in
   `common/plando.c`, and `plando-web/js/mapencode.js` is a port of the map

@@ -6,6 +6,7 @@
   --accent: #2a5db0;
   --accent-light: #dbe6f7;
   --modified: #fff4d6;
+  --random: #8e44ad; --random-light: #f3e8f8;
   --bad: #c0392b;
   --warn: #b9770e;
   --ok: #1e8449;
@@ -15,6 +16,7 @@
   :root {
     --bg: #1c1c1e; --panel: #26262a; --text: #e4e4e4; --muted: #999; --accent: #6a9be8;
     --accent-light: #2d3a52; --modified: #4a3f1c; --border: #444;
+    --random: #c39bd3; --random-light: #3a2d42;
   }
   input, select, button { background: #333; color: var(--text); border-color: #555; }
 }
@@ -188,3 +190,7 @@ select.small { font-size: 12px; }
 .treasure-maps { flex: 1; min-width: 0; }
 .treasure-maps .stair-group h3 { margin: 0.6em 0 0.3em; }
 button.small.active { background: #fff6b3; color: #222; }
+button.random { border-style: dashed; border-color: var(--random); color: var(--random); }
+button.random:hover:not(:disabled) { background: var(--random-light); }
+.random-opt { font-size: 12.5px; display: inline-flex; align-items: center; gap: 0.2em; color: var(--muted); }
+.buttons select.random-speed { font-size: 12.5px; }

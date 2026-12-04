@@ -108,6 +108,7 @@ typedef struct dw_plando {
     size_t chest_count;
     uint8_t search_items[3];                /* overworld, kol, hauksness */
     int chest_guard[PLANDO_MAX_CHESTS];     /* enemy, or PLANDO_UNSET */
+    int chest_gold[PLANDO_MAX_CHESTS][2];   /* min, max; or PLANDO_UNSET */
     int search_guard[2];                    /* overworld, kol */
 
     /* enemies: PLANDO_UNSET means "leave as is" */
@@ -179,6 +180,7 @@ void plando_sanitize_flags(dw_rom *rom);
 
 /* Individual steps, called from apply_stuff_to_rom() in dwr.c */
 BOOL plando_apply_treasures(dw_rom *rom);
+void plando_apply_gold(dw_rom *rom);
 BOOL plando_apply_world(dw_rom *rom);
 void plando_apply_spikes(dw_rom *rom);
 BOOL plando_apply_guards(dw_rom *rom);

@@ -72,6 +72,59 @@ def with_stats(base, flags=None, **stats):
     return p
 
 
+def run_6502(content, pc, stop, a=0, ram=None, limit=10000):
+    """
+    A tiny 6502 interpreter with just the instructions the gold chest code
+    uses. Runs from pc until it reaches stop. Returns the zero page/RAM dict.
+    """
+    ram = dict(ram or {})
+    rd = lambda addr: ram.get(addr, 0) if addr < 0x8000 else content[addr]
+    x = 0
+    c = 0
+    stack = []
+    for _ in range(limit):
+        if pc == stop:
+            return ram
+        op = content[pc]
+        b1 = content[pc + 1]
+        w = b1 | content[pc + 2] << 8
+        if op == 0x4c: pc = w; continue                        # jmp
+        if op == 0x20: stack.append(pc + 3); pc = w; continue   # jsr
+        if op == 0x60: pc = stack.pop(); continue               # rts
+        if op == 0x38: c = 1; pc += 1; continue                 # sec
+        if op == 0x18: c = 0; pc += 1; continue                 # clc
+        if op == 0xaa: x = a; pc += 1; continue                 # tax
+        if op == 0x0a: c = a >> 7; a = (a << 1) & 0xff; pc += 1; continue  # asl a
+        if op == 0xe9:                                          # sbc #
+            r = a - b1 - (1 - c); c = 1 if r >= 0 else 0; a = r & 0xff; pc += 2; continue
+        if op in (0x69, 0x65):                                  # adc #, adc zp
+            v = b1 if op == 0x69 else rd(b1)
+            r = a + v + c; c = r >> 8; a = r & 0xff; pc += 2; continue
+        if op == 0xa9: a = b1; pc += 2; continue                # lda #
+        if op == 0xa5: a = rd(b1); pc += 2; continue            # lda zp
+        if op == 0xbd: a = rd(w + x); pc += 3; continue         # lda abs,x
+        if op == 0x85: ram[b1] = a; pc += 2; continue           # sta zp
+        if op == 0x25: a &= rd(b1); pc += 2; continue           # and zp
+        if op == 0x06:                                          # asl zp
+            v = rd(b1) << 1; c = v >> 8; ram[b1] = v & 0xff; pc += 2; continue
+        if op == 0x26:                                          # rol zp
+            v = rd(b1) << 1 | c; c = v >> 8; ram[b1] = v & 0xff; pc += 2; continue
+        if op in (0xd0, 0xf0):                                  # bne, beq (after lda)
+            taken = (a != 0) == (op == 0xd0)
+            pc += 2 + ((b1 ^ 0x80) - 0x80 if taken else 0); continue
+        raise ValueError("opcode %02x at %04x" % (op, pc))
+    raise ValueError("didn't reach %04x" % stop)
+
+
+def chest_gold(content, item, seeds=range(0, 65536, 97)):
+    """The set of gold amounts the game can give for a chest item"""
+    amounts = set()
+    for s in seeds:
+        ram = run_6502(content, 0xe337, 0xe377, a=item, ram={0x94: s & 0xff, 0x95: s >> 8})
+        amounts.add(ram[0] | ram[1] << 8)
+    return amounts
+
+
 def generate(binary, rom, plando, tmp):
     """Runs dwplando. Returns (returncode, output, checksum, rom bytes)."""
     plando_file = os.path.join(tmp, "test.json")
@@ -415,6 +468,70 @@ def main():
             c["guard"] = "golem"
         code, out, crc, made = generate(binary, rom, p, tmp)
         check("accepted: 5 treasure guards", code == 0 and made, out)
+
+        # Repel's table follows enemy strength, as with random enemy stats
+        p = copy.deepcopy(base)
+        p["enemies"]["slime"]["str"] = 77
+        p["enemies"]["red_dragon"]["str"] = 9
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        if made:
+            content = made[16:16 + 0xc000] + made[16 + 0x1c000:]
+            full = full_rom[16:16 + 0xc000] + full_rom[16 + 0x1c000:]
+            check("Repel's table follows enemy strength",
+                  content[0xf4fa] == 77 and content[0xf4fa + 37] == 9
+                  and content[0xf4fa + 1:0xf4fa + 37] == full[0xf4fa + 1:0xf4fa + 37],
+                  str(list(content[0xf4fa:0xf4fa + 40])))
+        else:
+            check("Repel's table follows enemy strength", False, out)
+
+        # gold chest amounts
+        def chest_items(made):
+            content = made[16:16 + 0xc000] + made[16 + 0x1c000:]
+            return content, [content[0x5dcd + 4 * i + 3] for i in range(31)]
+        content, items = chest_items(full_rom)
+        check("gold chests use the flag's amount by default",
+              items[0] == 0x12 and chest_gold(content, 0x12) == set(range(560, 816)),
+              f"item {items[0]:#x}")
+        p = copy.deepcopy(base)
+        chests = p["treasures"]["chests"]
+        check("the first four chests hold gold", all(c["item"] == "gold" for c in chests[:4]))
+        chests[0]["gold"] = {"min": 6, "max": 13}
+        chests[1]["gold"] = {"min": 120, "max": 120}
+        chests[2]["gold"] = {"min": 6, "max": 13}
+        chests[4]["gold"] = {"min": 65280, "max": 65535}
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        check("chests with their own gold amounts generate a ROM", code == 0 and made, out)
+        if made:
+            content, items = chest_items(made)
+            check("each gold amount gets its own chest item",
+                  items[:5] == [0x13, 0x14, 0x13, 0x12, 0x15], str(items[:5]))
+            amounts = {i: chest_gold(content, i) for i in (0x12, 0x13, 0x14, 0x15)}
+            check("chests give the gold amounts the file says",
+                  amounts[0x12] == set(range(560, 816)) and amounts[0x13] == set(range(6, 14))
+                  and amounts[0x14] == {120} and amounts[0x15] == set(range(65280, 65536)),
+                  str({k: (min(v), max(v), len(v)) for k, v in amounts.items()}))
+        p["flags"] = flags_with(21, 0x1c, 0x04, DL_NO_RUN)    # Gold Chest Contents: 5-20
+        code, out, crc, made = generate(binary, rom, p, tmp)
+        if made:
+            content, items = chest_items(made)
+            check("other gold chests still follow the Gold Chest Contents flag",
+                  chest_gold(content, 0x12) == set(range(5, 21)) and chest_gold(content, 0x13) == set(range(6, 14)),
+                  str(sorted(chest_gold(content, 0x12))[:3]))
+        else:
+            check("other gold chests still follow the Gold Chest Contents flag", False, out)
+        bad_gold = []
+        for name, chest_no, gold in [
+                ("a gold amount on a chest that isn't gold", 5, {"min": 6, "max": 13}),
+                ("a gold amount with 9 possible values", 0, {"min": 6, "max": 14}),
+                ("a gold amount with max below min", 0, {"min": 20, "max": 5}),
+                ("a gold amount over 65535", 0, {"min": 65535, "max": 65536}),
+                ("a gold amount without max", 0, {"min": 5})]:
+            p = copy.deepcopy(base)
+            p["treasures"]["chests"][chest_no]["gold"] = gold
+            bad_gold.append((name, p))
+        for name, plando in bad_gold:
+            code, out, crc, made = generate(binary, rom, plando, tmp)
+            check(f"rejected: {name}", code != 0 and not made, out)
 
         good = [
             ("strength 202 with the Death Necklace", with_stats(base, str=202)),
