@@ -24,16 +24,19 @@ function storedRom() {
   return { name: localStorage.getItem('plando.romName') || 'ROM', bytes };
 }
 
+// Like the randomizer, only the first ROM_SIZE bytes are used: some dumps carry extra bytes at the end
+// (e.g. a 128-byte title trailer), which are ignored.
 function checkRom(bytes) {
-  if (bytes.length !== ROM_SIZE) return `This file is ${bytes.length} bytes; the Dragon Warrior (USA) ROM is ${ROM_SIZE} bytes. Use the original, unmodified ROM.`;
+  if (bytes.length < ROM_SIZE) return `This file is ${bytes.length} bytes; the Dragon Warrior (USA) ROM is ${ROM_SIZE} bytes. Use the original, unmodified ROM.`;
   if (bytes[0] !== 0x4e || bytes[1] !== 0x45 || bytes[2] !== 0x53 || bytes[3] !== 0x1a) return 'This is not an NES ROM (no iNES header).';
   return null;
 }
 
 async function onRom(file) {
-  const bytes = new Uint8Array(await readFile(file));
+  let bytes = new Uint8Array(await readFile(file));
   const problem = checkRom(bytes);
   if (problem) { alert(problem); return; }
+  bytes = bytes.subarray(0, ROM_SIZE);
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   localStorage.setItem('plando.rom', btoa(bin));
